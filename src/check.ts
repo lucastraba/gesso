@@ -5,7 +5,7 @@ import { delimiter, dirname, join } from 'node:path';
 import { readConfig } from './config.ts';
 import { countPassed } from './count.ts';
 import { ruffArgs } from './python.ts';
-import { HOOK, isGesso, isHookCurrent } from './start.ts';
+import { isGesso, oldHooks } from './start.ts';
 
 export type Outcome = { name: string; ok: boolean; seconds: number; output: string; passed?: number };
 
@@ -41,9 +41,8 @@ export const check = async (root: string, quick: boolean): Promise<Outcome[]> =>
     ...(config.kinds.includes('python') ? [run('python', ruffArgs(config), root)] : []),
     ...config.types.map((command) => run(`types (${command})`, [command], root, true)),
   ]);
-  if (!isGesso(root) && !isHookCurrent(root)) {
-    outcomes.push({ name: 'push hook', ok: false, seconds: 0, output: `${HOOK} isn't the one this version of gesso brings. Run: pnpm gesso fix` });
-  }
+  const old = isGesso(root) ? [] : oldHooks(root);
+  if (old.length) outcomes.push({ name: 'push hook', ok: false, seconds: 0, output: `${old.join(' and ')}: not what this version of gesso brings. Run pnpm gesso fix, and commit it` });
   for (const step of config.steps.filter((one) => !quick || one.quick)) outcomes.push(await run(step.name, [step.run], root, true));
   if (quick) return outcomes;
   for (const step of config.tests) {

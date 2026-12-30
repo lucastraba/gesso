@@ -8,13 +8,17 @@ import { countPassed } from "./count.js";
 import { git } from "./git.js";
 const own = join(import.meta.dirname, '..');
 const readPackage = (folder) => JSON.parse(readFileSync(join(folder, 'package.json'), 'utf8'));
-export const HOOK = '.githooks/pre-push';
+// The push check, and the line that says which conversation a commit comes from.
+export const HOOKS = ['.githooks/pre-push', '.githooks/prepare-commit-msg'];
+const ownHook = (hook) => join(own, 'hooks', basename(hook));
 export const isGesso = (root) => existsSync(join(root, 'package.json')) && readPackage(root).name === 'gesso';
-export const isHookCurrent = (root) => existsSync(join(root, HOOK)) && readFileSync(join(root, HOOK), 'utf8') === readFileSync(join(own, 'hooks/pre-push'), 'utf8');
-export const placeHook = (root) => {
+export const oldHooks = (root) => HOOKS.filter((hook) => !existsSync(join(root, hook)) || readFileSync(join(root, hook), 'utf8') !== readFileSync(ownHook(hook), 'utf8'));
+export const placeHooks = (root) => {
     mkdirSync(join(root, '.githooks'), { recursive: true });
-    copyFileSync(join(own, 'hooks/pre-push'), join(root, HOOK));
-    chmodSync(join(root, HOOK), 0o755);
+    for (const hook of HOOKS) {
+        copyFileSync(ownHook(hook), join(root, hook));
+        chmodSync(join(root, hook), 0o755);
+    }
 };
 const filesOf = (root) => git(root, 'ls-files', '--cached', '--others', '--exclude-standard').split('\n').filter(Boolean);
 const starter = (name) => ({
@@ -84,8 +88,8 @@ const inTheWay = (root) => {
         ...readdirSync(root).filter((file) => /^(eslint\.config\.[cm]?[jt]s|\.eslintrc.*|\.oxlintrc\.json)$/.test(file))
             .map((file) => `${file}: move it away. Afterwards put the rules worth keeping behind the shared ones: export default [...lint(import.meta.dirname), …]`),
         ...local.map((name) => `.git/hooks/${name}: it would stop running. Move it to .githooks/ if it isn't a push check, or list what it checks under steps in gesso.json, and remove it`),
-        ...(existsSync(join(root, HOOK)) || (hooks && hooks !== '.githooks')
-            ? [`${hooks || HOOK}: the project has a push hook already. List what it checks under steps in gesso.json, and remove it`] : []),
+        ...(hooks && hooks !== '.githooks' ? [hooks] : HOOKS.filter((hook) => existsSync(join(root, hook))))
+            .map((found) => `${found}: gesso brings its own. List what it checks before a push under steps in gesso.json, and remove it`),
     ];
 };
 export const joinProject = (root) => {
@@ -120,6 +124,7 @@ export const joinProject = (root) => {
     const kinds = kindsOf(root, files);
     const config = {
         kinds,
+        ships: 'main',
         types: typesOf(root, kinds),
         ...(isNew ? { lint: { typed: ['src/**/*.ts'] } } : {}),
         tests: testsOf(root),
@@ -127,7 +132,7 @@ export const joinProject = (root) => {
     write('gesso.json', `${JSON.stringify(config, null, 2)}\n`);
     const module = readFileSync(join(root, 'package.json'), 'utf8').includes('"type": "module"');
     write(module ? 'eslint.config.js' : 'eslint.config.mjs', "import { lint } from 'gesso/lint';\n\nexport default lint(import.meta.dirname);\n");
-    placeHook(root);
+    placeHooks(root);
     const settings = readPackage(root);
     // The version that wrote the lockfile, so that every machine installs with the same one.
     settings.packageManager ??= `pnpm@${pnpm(root, '--version')}`;
@@ -138,6 +143,8 @@ export const joinProject = (root) => {
     git(root, 'config', 'core.hooksPath', '.githooks');
     return [
         isNew ? 'A new project, with one test.' : 'Joined. Look at gesso.json: list the generated or foreign files under lint.ignore, and the files a tsconfig covers under lint.typed.',
+        'gesso.json now says that work is pushed straight to main. If it goes through pull requests, write "ships": "pull-request".',
+        'Two things only you can add there: "live", what runs from this folder, and "public": false if nobody else will ever read this repository. Its commits then name the T3 thread they come from.',
         ...(old ? [`"pnpm check" was "${old}". If that did more than lint and types, add it to gesso.json under steps.`] : []),
         ...(isNew ? [] : ['Then: pnpm gesso fix, repair what is quick to repair, pnpm gesso baseline for the rest, and pnpm check.']),
     ];

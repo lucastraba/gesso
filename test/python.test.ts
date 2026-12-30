@@ -11,7 +11,7 @@ import { ruffArgs } from '../src/python.ts';
 const root = mkdtempSync(join(tmpdir(), 'gesso-python-'));
 after(() => rmSync(root, { recursive: true, force: true }));
 mkdirSync(join(root, 'vendor'));
-const config = parseConfig('{ "kinds": ["node", "python"], "lint": { "ignore": ["vendor/**"] } }');
+const config = parseConfig('{ "kinds": ["node", "python"], "ships": "main", "lint": { "ignore": ["vendor/**"] } }');
 
 const broken = (code: string, file = 'a.py'): string[] => {
   writeFileSync(join(root, file), code);

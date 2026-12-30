@@ -6,7 +6,7 @@
 
 One set of checks for all of my projects, so that a mistake caught in one is caught in every other, and a new project starts with all of it. Named after the ground a canvas gets before any paint. It is made for how I work with coding agents: use what helps you, but expect it to change without notice.
 
-A project joins with a pinned version of this repo, a `gesso.json` that says what it is, a two-line `eslint.config.js` and the push hook. Projects differ by kind (`node`, `vue`, `python`) and by what they run. There are no levels: a small project gets the same rules as a big one.
+A project joins with a pinned version of this repo, a `gesso.json` that says what it is, a two-line `eslint.config.js` and two git hooks. Projects differ by kind (`node`, `vue`, `python`) and by what they run. There are no levels: a small project gets the same rules as a big one.
 
 ## Commands
 
@@ -15,7 +15,7 @@ A project joins with a pinned version of this repo, a `gesso.json` that says wha
 | `pnpm dlx github:lucastraba/gesso join` | brings the current folder in: an empty one (after `git init`) gets a strict TypeScript start with one test, an existing project gets the checks with its test count measured |
 | `pnpm gesso check` | everything: lint, types, the project's own steps, and the tests, counted |
 | `pnpm gesso check --quick` | lint, types and the quick steps, which is what a push waits for |
-| `pnpm gesso fix` | what the linter can fix by itself, and the current push hook |
+| `pnpm gesso fix` | what the linter can fix by itself, and the current hooks |
 | `pnpm gesso baseline` | after moving to a new version: count what its new rules find here |
 | `pnpm gesso review` | a fresh agent reads what isn't on `main` yet |
 | `pnpm gesso answer 2 "…"` | what was done about finding 2, or why it isn't a problem |
@@ -26,6 +26,8 @@ A project joins with a pinned version of this repo, a `gesso.json` that says wha
 - **A test run has to say how many tests passed.** `gesso.json` names the fewest it accepts. An exit code of 0 isn't enough: one project's full check left out 336 Python tests and passed, and `pnpm test` in another ran none of its 420.
 - **The push check looks at the commit, not the working folder** (`src/push.ts`), because several agents share the checkouts.
 - **Code is reviewed before it reaches `main`** (`src/review.ts`), by an agent that didn't write it: Codex, or Claude when Codex wrote it or can't answer. The push waits until every blocking finding has an answer. The reviewer has to bring back a word it can only read from the commits, because a sandbox that can't run anything otherwise passes for "no findings". There is one round: a fix of up to 150 lines doesn't start another, unless it silences a rule, skips a test or changes what is checked. Prose needs no review, and neither does a branch. If nobody can review, `GESSO_NO_REVIEW="why" git push` goes through and the reason is kept.
+- **Every project says how it ships** (`ships`). With `"pull-request"`, a push to `main` is stopped and told to become a branch and a pull request. What `main` says at that moment counts, so a push can't change the rule and use it. If it can't wait, `GESSO_NO_PR="why" git push` goes through and the reason is kept. A merge on GitHub never meets the hook, and so no review either: run `pnpm gesso review` on the branch first.
+- **A push to `main` says what goes live** (`live`, `src/live.ts`), and whether the folder it runs from can follow by itself. That one is said, not enforced.
 - **New code is TypeScript.** A new `.js` file is stopped, unless its first lines say what can only load JavaScript: `// gesso: js -- why`. Files that were JavaScript already stay until somebody converts them.
 - **An exception needs a written reason**, on the line itself: `// eslint-disable-next-line <rule> -- why`.
 - **Every rule is an error or it is off.** Nobody reads warnings.
@@ -35,6 +37,9 @@ A project joins with a pinned version of this repo, a `gesso.json` that says wha
 | | |
 |---|---|
 | `kinds` | `node`, `vue`, `python`: which rules apply. Python files are checked by ruff, which `uvx` fetches (`src/python.ts`) |
+| `ships` | how a change reaches `main`: `"main"` (pushed there) or `"pull-request"`. Required |
+| `public` | whether others can read the repository, now or one day. Only `false` puts thread ids in its commits (below) |
+| `live` | what runs from the project's folder, `~/repos/<name>`: each entry with `on` (the machine's name), `what` and `when`, which finishes the sentence "This push reaches it …": `at once`, `at the next run`, `after systemctl --user restart web` |
 | `lint.ignore` | generated or foreign files |
 | `lint.typed` | files a tsconfig covers: they get the rules that need types, such as a promise nobody waits for |
 | `lint.pages` | plain `<script>` files, which share one scope |
@@ -43,6 +48,21 @@ A project joins with a pinned version of this repo, a `gesso.json` that says wha
 | `steps` | anything else the full check should run; with `"quick": true` a push waits for it too |
 | `needs` | other projects this one loads code from, at `~/repos/<name>` |
 | `reminders` | each with `files` (patterns such as `src/prompts/**`) and `say`: a push that changes one of the files prints the sentence and goes on. For what no check can do, such as tests that cost money or whose result varies. `*` and `**` leave out names that start with a dot: write those in full |
+
+## Which conversation
+
+Most of these commits are made by agents in [T3 Code](https://github.com/pingdotgg/t3code), and why something was done is in the thread. So a commit made in a thread ends with its id, and nothing else is added:
+
+```
+T3-Thread: 0f8fad5b-d9cb-469f-a165-70867728950e
+```
+
+- T3 tells most agents the id. Where it doesn't, Codex and Hermes still know their own session, which T3 keeps beside the thread (`nativeThreadRef`). Then the line reads `T3-Thread: codex <session>` or `T3-Thread: hermes <session>`.
+- A commit has one such line. Amended, rebased or cherry-picked, it keeps the one it has, and one without doesn't get any by being moved.
+- Only where `gesso.json` says `"public": false`. A project that will be published says `true` from the start, because its history goes along.
+- A message typed in an editor gets none. The hook (`hooks/prepare-commit-msg`) would have to write before the message is there, and closing the editor would no longer call the commit off.
+
+`git log --format='%h %s %(trailers:key=T3-Thread,valueonly)'` lists them.
 
 ## A project with its own ESLint rules
 

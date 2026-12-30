@@ -2,6 +2,8 @@
   "kinds": [
     "node"
   ],
+  "ships": "main",
+  "public": true,
   "lint": {
     "typed": [
       "src/**/*.ts"
@@ -14,7 +16,7 @@
     {
       "name": "tests",
       "run": "node --test \"test/**/*.test.ts\"",
-      "atLeast": 95
+      "atLeast": 111
     }
   ]
 }

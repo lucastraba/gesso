@@ -15,7 +15,7 @@ import { git } from "./git.js";
 import { baseOf, checkPush, parsePushes, projectOf } from "./push.js";
 import { fixPython } from "./python.js";
 import { answer, describe, review } from "./review.js";
-import { isGesso, joinProject, placeHook } from "./start.js";
+import { isGesso, joinProject, placeHooks } from "./start.js";
 const [command, ...options] = process.argv.slice(2);
 const root = git(process.cwd(), 'rev-parse', '--show-toplevel');
 const eslint = (...extra) => {
@@ -63,7 +63,7 @@ const main = async () => {
         return outcomes.every((outcome) => outcome.ok) ? 0 : 1;
     }
     if (command === 'fix' && !isGesso(root))
-        placeHook(root);
+        placeHooks(root);
     if (command === 'fix') {
         const left = eslint('--fix', ...(existsSync(join(root, 'eslint-suppressions.json')) ? ['--prune-suppressions'] : []));
         return fixPython(root, readConfig(root)) || left;

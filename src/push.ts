@@ -6,8 +6,9 @@ import { hostname, tmpdir } from 'node:os';
 import { basename, dirname, join, matchesGlob } from 'node:path';
 import { growth, parseBaseline } from './baseline.ts';
 import { check, summary, type Outcome } from './check.ts';
-import { parseConfig, type Reminder } from './config.ts';
+import { parseConfig, type Config, type Reminder } from './config.ts';
 import { fileAt, git } from './git.ts';
+import { goesLive } from './live.ts';
 import { missing } from './review.ts';
 import { stateDir } from './state.ts';
 
@@ -42,6 +43,17 @@ const pushBase = (root: string, { sha, ref, remote }: Push): string | null => {
   const known = remote && isMain(ref) && spawnSync('git', ['cat-file', '-e', `${remote}^{commit}`], { cwd: root }).status === 0;
   return known ? git(root, 'merge-base', remote, sha) : baseOf(root, sha);
 };
+
+// Whether this push goes around the pull request its project asks for. What main says now counts, so a push can't change the
+// rule and make use of it at once. GESSO_NO_PR="why" lets one through, and the reason is kept.
+const skipsPullRequest = (root: string, { sha, ref }: Push, base: string | null): boolean => {
+  if (base === null || !isMain(ref) || process.env.GESSO_NO_PR) return false;
+  const says = (commit: string) => (JSON.parse(fileAt(root, commit, 'gesso.json') ?? '{}') as Partial<Config>).ships;
+  return (says(base) ?? says(sha)) === 'pull-request';
+};
+const PULL_REQUEST = `Not pushed. This project ships through pull requests, so main only moves when one is merged on GitHub.
+Push your work as a branch and open one: git push origin HEAD:refs/heads/<name>, then gh pr create --head <name>. Run pnpm gesso review before it is merged.
+If it can't wait for that: GESSO_NO_PR="why" git push. The reason is kept.`;
 
 // Only main needs a review: a branch is still being worked on. With no review possible (every model is out of quota, say)
 // GESSO_NO_REVIEW="why" lets a push through, and the reason is kept.
@@ -113,7 +125,7 @@ const copyCommit = (root: string, packages: string, sha: string): string => {
 const record = (entry: object): void => {
   const log = join(stateDir(), 'push.jsonl');
   mkdirSync(dirname(log), { recursive: true });
-  appendFileSync(log, `${JSON.stringify({ at: new Date().toISOString(), host: hostname(), noReview: process.env.GESSO_NO_REVIEW, ...entry })}\n`);
+  appendFileSync(log, `${JSON.stringify({ at: new Date().toISOString(), host: hostname(), noReview: process.env.GESSO_NO_REVIEW, noPr: process.env.GESSO_NO_PR, ...entry })}\n`);
 };
 
 export type Verdict = { ok: boolean; text: string };
@@ -122,6 +134,10 @@ export const checkPush = async (root: string, packages: string, push: Push): Pro
   const { sha, ref } = push;
   const project = projectOf(root);
   const base = pushBase(root, push);
+  if (skipsPullRequest(root, push, base)) {
+    record({ project, sha, ref, checked: false, ok: false });
+    return { ok: false, text: PULL_REQUEST };
+  }
   const config = fileAt(root, sha, 'gesso.json');
   if (!config) {
     const left = base !== null && fileAt(root, base, 'gesso.json') !== null;
@@ -142,6 +158,7 @@ export const checkPush = async (root: string, packages: string, push: Push): Pro
   const ok = outcomes.every((outcome) => outcome.ok);
   record({ project, sha, tree: git(root, 'rev-parse', `${sha}^{tree}`), ref, checked: true, ok, seconds: (Date.now() - started) / 1000, ran: outcomes.map((outcome) => ({ name: outcome.name, ok: outcome.ok })) });
   const end = ok ? '' : '\nNot pushed. Fix the lines above (`pnpm gesso fix` does what can be done by itself), commit, push again.';
-  const reminders = remind(pushedFiles(root, push, base), parseConfig(config).reminders);
-  return { ok, text: `${[summary(outcomes), ...reminders].join('\n')}${end}` };
+  const { reminders, live } = parseConfig(config);
+  const said = [...remind(pushedFiles(root, push, base), reminders), ...(ok && isMain(ref) ? goesLive(root, project, sha, live) : [])];
+  return { ok, text: `${[summary(outcomes), ...said].join('\n')}${end}` };
 };

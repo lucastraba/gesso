@@ -9,7 +9,7 @@ import { lint } from '../src/lint.ts';
 
 const root = mkdtempSync(join(tmpdir(), 'gesso-lint-'));
 after(() => rmSync(root, { recursive: true, force: true }));
-writeFileSync(join(root, 'gesso.json'), JSON.stringify({ kinds: ['node', 'vue'], lint: { pages: ['ui/**'], typed: ['typed/**/*.ts'] } }));
+writeFileSync(join(root, 'gesso.json'), JSON.stringify({ kinds: ['node', 'vue'], ships: 'main', lint: { pages: ['ui/**'], typed: ['typed/**/*.ts'] } }));
 writeFileSync(join(root, 'tsconfig.json'), JSON.stringify({ compilerOptions: { strict: true, noEmit: true }, include: ['typed'] }));
 mkdirSync(join(root, 'typed'));
 writeFileSync(join(root, 'typed/node.d.ts'), `declare module 'node:test' {

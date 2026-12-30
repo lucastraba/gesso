@@ -2,7 +2,8 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 const KINDS = ['node', 'vue', 'python'];
-const KEYS = new Set(['$schema', 'kinds', 'lint', 'types', 'tests', 'steps', 'needs', 'reminders']);
+const SHIPS = ['main', 'pull-request'];
+const KEYS = new Set(['$schema', 'kinds', 'ships', 'public', 'live', 'lint', 'types', 'tests', 'steps', 'needs', 'reminders']);
 const strings = (value, where) => {
     if (value === undefined)
         return [];
@@ -39,6 +40,19 @@ const reminders = (value) => {
         return { files: patterns, say };
     });
 };
+const live = (value) => {
+    if (value === undefined)
+        return [];
+    if (!Array.isArray(value))
+        throw new Error('gesso.json: live must be a list');
+    return value.map((item) => {
+        const { on, what, when, ...rest } = item ?? {};
+        const isWhole = [on, what, when].every((text) => typeof text === 'string' && text.trim()) && !Object.keys(rest).length;
+        if (!isWhole)
+            throw new Error('gesso.json: every entry in live needs on (which machine), what (runs there) and when (a push reaches it), and nothing else');
+        return { on, what, when };
+    });
+};
 export const parseConfig = (text) => {
     const raw = JSON.parse(text);
     const unknown = Object.keys(raw).filter((key) => !KEYS.has(key));
@@ -48,6 +62,11 @@ export const parseConfig = (text) => {
     const strange = kinds.filter((kind) => !KINDS.includes(kind));
     if (!kinds.length || strange.length)
         throw new Error(`gesso.json: kinds must be some of ${KINDS.join(', ')}`);
+    const ships = SHIPS.find((way) => way === raw.ships);
+    if (!ships)
+        throw new Error('gesso.json: ships must say how a change reaches main: "main" (pushed there) or "pull-request"');
+    if (raw.public !== undefined && typeof raw.public !== 'boolean')
+        throw new Error('gesso.json: public must be true or false');
     const lint = (raw.lint ?? {});
     const odd = Object.keys(lint).filter((key) => !['ignore', 'typed', 'pages'].includes(key));
     if (odd.length)
@@ -61,6 +80,9 @@ export const parseConfig = (text) => {
     });
     return {
         kinds: kinds,
+        ships,
+        public: raw.public,
+        live: live(raw.live),
         lint: { ignore: strings(lint.ignore, 'lint.ignore'), typed: strings(lint.typed, 'lint.typed'), pages: strings(lint.pages, 'lint.pages') },
         types: strings(raw.types, 'types'),
         tests,

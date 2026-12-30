@@ -5,7 +5,7 @@ import { delimiter, dirname, join } from 'node:path';
 import { readConfig } from "./config.js";
 import { countPassed } from "./count.js";
 import { ruffArgs } from "./python.js";
-import { HOOK, isGesso, isHookCurrent } from "./start.js";
+import { isGesso, oldHooks } from "./start.js";
 const eslintBin = join(dirname(createRequire(import.meta.url).resolve('eslint/package.json')), 'bin/eslint.js');
 const run = (name, command, root, shell = false) => new Promise((resolve) => {
     const started = Date.now();
@@ -35,9 +35,9 @@ export const check = async (root, quick) => {
         ...(config.kinds.includes('python') ? [run('python', ruffArgs(config), root)] : []),
         ...config.types.map((command) => run(`types (${command})`, [command], root, true)),
     ]);
-    if (!isGesso(root) && !isHookCurrent(root)) {
-        outcomes.push({ name: 'push hook', ok: false, seconds: 0, output: `${HOOK} isn't the one this version of gesso brings. Run: pnpm gesso fix` });
-    }
+    const old = isGesso(root) ? [] : oldHooks(root);
+    if (old.length)
+        outcomes.push({ name: 'push hook', ok: false, seconds: 0, output: `${old.join(' and ')}: not what this version of gesso brings. Run pnpm gesso fix, and commit it` });
     for (const step of config.steps.filter((one) => !quick || one.quick))
         outcomes.push(await run(step.name, [step.run], root, true));
     if (quick)

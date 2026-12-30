@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { hostname, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, beforeEach, test } from 'node:test';
 import { checkLanguage, checkPush, parsePushes } from '../src/push.ts';
@@ -34,7 +34,8 @@ const pushMain = (sha: string) => checkPush(root, root, { sha, ref: 'refs/heads/
 const hook = readFileSync(join(import.meta.dirname, '../hooks/pre-push'), 'utf8');
 const project = (pin: string) => ({
   '.githooks/pre-push': hook,
-  'gesso.json': '{ "kinds": ["node"] }',
+  '.githooks/prepare-commit-msg': readFileSync(join(import.meta.dirname, '../hooks/prepare-commit-msg'), 'utf8'),
+  'gesso.json': '{ "kinds": ["node"], "ships": "main" }',
   'eslint.config.js': `import { lint } from '${sources}/lint.ts';\nexport default lint(import.meta.dirname);\n`,
   'package.json': JSON.stringify({ name: 'p', type: 'module', devDependencies: { gesso: pin } }),
 });
@@ -165,7 +166,7 @@ test('a step that calls pnpm leaves the borrowed packages alone', async () => {
   write('apps/web/package.json', '{ "name": "web", "dependencies": { "kit": "workspace:*" } }');
   execFileSync('pnpm', ['install'], { cwd: root, stdio: 'pipe' });
   const before = readFileSync(join(root, state), 'utf8');
-  const verdict = await push(commit({ 'gesso.json': JSON.stringify({ kinds: ['node'], steps }) }));
+  const verdict = await push(commit({ 'gesso.json': JSON.stringify({ kinds: ['node'], ships: 'main', steps }) }));
   assert.equal(verdict.ok, true, verdict.text);
   assert.equal(readFileSync(join(root, state), 'utf8'), before);
 });
@@ -173,7 +174,7 @@ test('a step that calls pnpm leaves the borrowed packages alone', async () => {
 test('a push that changes the named files prints the reminder and is not stopped by it', async () => {
   const reminders = [{ files: ['prompts/**', 'voice.md'], say: 'Run the paid tests of her voice.' }, { files: ['db.sql'], say: 'Try it on a copy.' }];
   mkdirSync(join(root, 'prompts/night'), { recursive: true });
-  const base = commit({ 'gesso.json': JSON.stringify({ kinds: ['node'], reminders }), 'prompts/night/dream.txt': 'one\n', 'voice.md': 'one\n' });
+  const base = commit({ 'gesso.json': JSON.stringify({ kinds: ['node'], ships: 'main', reminders }), 'prompts/night/dream.txt': 'one\n', 'voice.md': 'one\n' });
   git('push', '-q', 'origin', 'HEAD:main');
   const verdict = await push(commit({ 'prompts/night/dream.txt': 'two\n', 'voice.md': 'two\n' }));
   assert.equal(verdict.ok, true, verdict.text);
@@ -201,4 +202,84 @@ test('a push that changes the named files prints the reminder and is not stopped
   const stopped = await push(commit({ 'a.js': BROKEN }));
   assert.equal(stopped.ok, false);
   assert.match(stopped.text, /Reminder \(voice\.md changed\).*\nNot pushed\./);
+});
+
+test('a project that does not say how it ships is stopped', async () => {
+  await assert.rejects(push(commit({ 'gesso.json': '{ "kinds": ["node"] }' })), /ships must say how a change reaches main/);
+});
+
+test('a project that ships through pull requests: main is closed to a push, whatever the push says about it', async () => {
+  const rules = (ships: string) => ({ 'gesso.json': JSON.stringify({ kinds: ['node'], ships }) });
+  // Main doesn't say yet: the push that brings the rule already meets it.
+  commit({ 'gesso.json': '{ "kinds": ["node"] }' });
+  git('push', '-q', 'origin', 'HEAD:main');
+  const joining = commit(rules('pull-request'));
+  assert.match((await pushMain(joining)).text, /^Not pushed\. This project ships through pull requests[\s\S]*gh pr create[\s\S]*GESSO_NO_PR=/);
+  assert.equal((await push(joining)).ok, true, 'a branch is what it asks for');
+  git('push', '-q', 'origin', 'HEAD:main');
+  // Not by words alone, which need no review, nor by changing the rule in the same push, nor by leaving gesso.
+  for (const change of [{ 'README.md': 'words\n' }, rules('main')]) assert.match((await pushMain(commit(change))).text, /ships through pull requests/);
+  git('rm', '-q', 'gesso.json');
+  assert.match((await pushMain(commit({}))).text, /ships through pull requests/);
+});
+
+test('with a reason, a push goes past the pull request and the reason is kept', async () => {
+  git('push', '-q', 'origin', `${commit({ 'gesso.json': '{ "kinds": ["node"], "ships": "pull-request" }' })}:main`);
+  const sha = commit({ 'README.md': 'words\n' });
+  assert.equal((await pushMain(sha)).ok, false);
+  process.env.GESSO_NO_PR = 'GitHub is down and the page is broken';
+  try {
+    assert.equal((await pushMain(sha)).ok, true);
+  } finally {
+    delete process.env.GESSO_NO_PR;
+  }
+  const kept = readFileSync(join(world, 'state/push.jsonl'), 'utf8').trim().split('\n').map((line) => JSON.parse(line) as { sha: string; noPr?: string; ok: boolean });
+  assert.deepEqual(kept.filter((entry) => entry.sha === sha).map(({ noPr, ok }) => [noPr, ok]), [[undefined, false], ['GitHub is down and the page is broken', true]]);
+});
+
+test('the first push of a new project has no main to open a pull request against', async () => {
+  const sha = commit({ 'gesso.json': '{ "kinds": ["node"], "ships": "pull-request" }' });
+  git('update-ref', '-d', 'refs/remotes/origin/main');
+  assert.equal((await pushMain(sha)).ok, true);
+});
+
+test('a push to main says what goes live, and what keeps the folder there from moving', async () => {
+  const live = [{ on: hostname().split('.')[0], what: 'the page', when: 'at once' }, { on: 'elsewhere', what: 'the job', when: 'at the next run' }];
+  const before = commit({ 'gesso.json': JSON.stringify({ kinds: ['node'], ships: 'main', live }), 'b.md': 'one\n' });
+  git('push', '-q', 'origin', 'HEAD:main');
+  const home = join(world, `home-${made}`), folder = join(home, 'repos', `project-${made}`);
+  const there = (...args: string[]) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...args], { cwd: folder, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+  const { HOME } = process.env;
+  process.env.HOME = home;
+  try {
+    const said = async (sha: string): Promise<string[]> => {
+      const { ok, text } = await pushMain(sha);
+      assert.equal(ok, true, text);
+      return text.split('\n').slice(1);
+    };
+    const both = [`Live on ${live[0]?.on}: the page. This push reaches it at once.`, 'Live on elsewhere: the job. This push reaches it at the next run.'];
+    const sha = commit({ 'a.md': 'two\n', 'b.md': 'two\n' });
+    assert.deepEqual(await said(sha), both, 'without a folder there is nothing more to say');
+    assert.doesNotMatch((await push(sha)).text, /Live on/, 'a branch goes nowhere yet');
+
+    mkdirSync(join(home, 'repos'), { recursive: true });
+    execFileSync('git', ['clone', '-q', `${root}.git`, folder], { stdio: 'pipe' });
+    writeFileSync(join(folder, 'gesso.json'), '{}\n');
+    assert.deepEqual(await said(sha), both, 'an edit this push leaves alone is in nobody\'s way');
+    writeFileSync(join(folder, 'a.md'), 'mine\n');
+    writeFileSync(join(folder, 'b.md'), 'mine\n');
+    // A hook that runs in a worktree is told where its own repository is.
+    process.env.GIT_DIR = join(root, '.git');
+    assert.deepEqual(await said(sha), [...both, `But ${folder} can't move forward by itself: it has uncommitted edits in b.md and 1 more, which this push changes.`]);
+    delete process.env.GIT_DIR;
+    there('commit', '-qam', 'mine');
+    assert.match((await said(sha)).at(-1) ?? '', /it has commits that this push doesn't have\.$/);
+    there('checkout', '-q', '-b', 'trial', before);
+    assert.match((await said(sha)).at(-1) ?? '', /it is on the branch trial\.$/);
+    rmSync(join(folder, '.git'), { recursive: true });
+    assert.match((await said(sha)).at(-1) ?? '', /could not be seen/);
+  } finally {
+    delete process.env.GIT_DIR;
+    process.env.HOME = HOME;
+  }
 });

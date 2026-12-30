@@ -6,7 +6,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, 
 import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { after, beforeEach, test } from 'node:test';
-import { HOOK, isHookCurrent, joinProject, placeHook, typesOf } from '../src/start.ts';
+import { HOOKS, joinProject, oldHooks, placeHooks, typesOf } from '../src/start.ts';
 
 const world = mkdtempSync(join(tmpdir(), 'gesso-start-'));
 after(() => rmSync(world, { recursive: true, force: true }));
@@ -27,19 +27,23 @@ beforeEach(() => {
   pnpm('true');
 });
 
-test('the hook lands executable, and an edited one is noticed', () => {
-  assert.equal(isHookCurrent(root), false);
-  placeHook(root);
-  assert.equal(isHookCurrent(root), true);
-  assert.ok(statSync(join(root, HOOK)).mode & 0o100);
-  write(HOOK, '#!/bin/sh\n');
-  assert.equal(isHookCurrent(root), false);
+test('the hooks land executable, and an edited or missing one is noticed', () => {
+  assert.deepEqual(oldHooks(root), HOOKS);
+  placeHooks(root);
+  assert.deepEqual(oldHooks(root), []);
+  for (const hook of HOOKS) {
+    assert.ok(statSync(join(root, hook)).mode & 0o100);
+    write(hook, '#!/bin/sh\n');
+    assert.deepEqual(oldHooks(root), [hook]);
+    placeHooks(root);
+  }
 });
 
 test('an empty folder gets a start, and joins once', () => {
   joinProject(root);
-  for (const file of ['src/main.ts', 'test/main.test.ts', 'tsconfig.json', 'CLAUDE.md', 'AGENTS.md', 'eslint.config.js', HOOK]) assert.ok(existsSync(join(root, file)), file);
+  for (const file of ['src/main.ts', 'test/main.test.ts', 'tsconfig.json', 'CLAUDE.md', 'AGENTS.md', 'eslint.config.js', ...HOOKS]) assert.ok(existsSync(join(root, file)), file);
   assert.equal(JSON.parse(read('gesso.json')).tests[0].atLeast, 4);
+  assert.equal(JSON.parse(read('gesso.json')).ships, 'main');
   assert.throws(() => joinProject(root), /already has/);
 });
 
@@ -82,8 +86,8 @@ test("a project's own lint config or hook is never written over", () => {
   write('package.json', '{ "name": "old" }');
   write('eslint.config.js', 'export default [mine];\n');
   mkdirSync(join(root, '.githooks'));
-  write(HOOK, '#!/bin/sh\nmake check\n');
-  assert.throws(() => joinProject(root), /Nothing was changed[\s\S]*eslint\.config\.js[\s\S]*pre-push/);
+  for (const hook of HOOKS) write(hook, '#!/bin/sh\nmake check\n');
+  assert.throws(() => joinProject(root), /Nothing was changed[\s\S]*eslint\.config\.js[\s\S]*pre-push[\s\S]*prepare-commit-msg/);
   assert.equal(read('eslint.config.js'), 'export default [mine];\n');
   assert.equal(existsSync(join(root, 'gesso.json')), false);
 });
@@ -104,8 +108,8 @@ test('the hook only runs the gesso that the commit asks for', () => {
   write('node_modules/gesso/package.json', '{\n  "name": "gesso",\n  "version": "1.2.3"\n}\n');
   write('node_modules/gesso/dist/cli.js', "console.log('checked');\n");
   write('pnpm-lock.yaml', '');
-  placeHook(root);
-  const push = () => spawnSync('sh', [join(root, HOOK)], { cwd: root, encoding: 'utf8' });
+  placeHooks(root);
+  const push = () => spawnSync('sh', [join(root, '.githooks/pre-push')], { cwd: root, encoding: 'utf8' });
   for (const address of ['github:lucastraba/gesso#v1.2.3', 'git+https://github.com/lucastraba/gesso.git#v1.2.3']) {
     pin(address);
     assert.equal(push().stdout, 'checked\n', address);
