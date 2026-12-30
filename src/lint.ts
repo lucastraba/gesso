@@ -6,13 +6,13 @@ import type { ESLint, Linter } from 'eslint';
 import vue from 'eslint-plugin-vue';
 import tseslint from 'typescript-eslint';
 import { readConfig } from './config.ts';
-import { awaitSubtests } from './rules/await-subtests.ts';
+import { noFloatingPromises } from './rules/no-floating-promises.ts';
 import { noKillByName } from './rules/no-kill-by-name.ts';
 import { noPublicBind } from './rules/no-public-bind.ts';
 
 const plugin: ESLint.Plugin = {
   meta: { name: 'gesso' },
-  rules: { 'await-subtests': awaitSubtests, 'no-kill-by-name': noKillByName, 'no-public-bind': noPublicBind },
+  rules: { 'no-floating-promises': noFloatingPromises, 'no-kill-by-name': noKillByName, 'no-public-bind': noPublicBind },
 };
 
 const SCRIPT = ['**/*.{js,mjs,cjs,jsx,ts,mts,cts,tsx}'];
@@ -23,7 +23,6 @@ const UNUSED = { argsIgnorePattern: '^_', varsIgnorePattern: '^_', caughtErrors:
 
 const everywhere: Linter.RulesRecord = {
   'gesso/no-kill-by-name': 'error',
-  'gesso/await-subtests': 'error',
   'gesso/no-public-bind': 'error',
   eqeqeq: ['error', 'always', { null: 'ignore' }],
   'no-var': 'error',
@@ -47,8 +46,7 @@ const typescript: Linter.RulesRecord = {
 };
 
 const typed: Linter.RulesRecord = {
-  // Node's own test functions return a promise that the test runner waits for. For subtests, see gesso/await-subtests.
-  '@typescript-eslint/no-floating-promises': ['error', { allowForKnownSafeCalls: [{ from: 'package', package: 'node:test', name: ['test', 'it', 'describe', 'suite'] }] }],
+  'gesso/no-floating-promises': 'error',
   '@typescript-eslint/no-misused-promises': ['error', { checksVoidReturn: false }],
   '@typescript-eslint/await-thenable': 'error',
   '@typescript-eslint/switch-exhaustiveness-check': ['error', { considerDefaultExhaustiveForUnions: true }],

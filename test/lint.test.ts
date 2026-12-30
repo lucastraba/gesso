@@ -12,6 +12,10 @@ after(() => rmSync(root, { recursive: true, force: true }));
 writeFileSync(join(root, 'gesso.json'), JSON.stringify({ kinds: ['node', 'vue'], lint: { pages: ['ui/**'], typed: ['typed/**/*.ts'] } }));
 writeFileSync(join(root, 'tsconfig.json'), JSON.stringify({ compilerOptions: { strict: true, noEmit: true }, include: ['typed'] }));
 mkdirSync(join(root, 'typed'));
+writeFileSync(join(root, 'typed/node.d.ts'), `declare module 'node:test' {
+  type Test = { (name: string, run: (t: { test: Test }) => Promise<void>): Promise<void>; skip: Test };
+  export const test: Test;
+}\n`);
 
 const broken = async (file: string, code: string): Promise<string[]> => {
   if (file.startsWith('typed/')) writeFileSync(join(root, file), code);
@@ -38,14 +42,18 @@ test('a switch covers every case, or says what happens to the rest', async () =>
 });
 
 test('a promise nobody waits for is caught', async () => {
-  assert.deepEqual(await broken('typed/b.ts', 'const save = async () => 1;\nsave();\nexport {};\n'), ['@typescript-eslint/no-floating-promises']);
+  assert.deepEqual(await broken('typed/b.ts', 'const save = async () => 1;\nsave();\nexport {};\n'), ['gesso/no-floating-promises']);
 });
 
-test("Node's test runner waits for its own tests", async () => {
-  writeFileSync(join(root, 'typed/node.d.ts'), "declare module 'node:test' { export function test(name: string, run: () => Promise<void>): Promise<void>; }\n");
+test("Node's test runner waits for its own tests, and not for a subtest", async () => {
   const code = (call: string) => `import { test } from 'node:test';\nconst save = async () => {};\n${call}\n`;
-  assert.deepEqual(await broken('typed/c.ts', code("test('saves', async () => { await save(); });")), []);
-  assert.deepEqual(await broken('typed/c.ts', code("test('saves', async () => { save(); });")), ['@typescript-eslint/no-floating-promises']);
+  const fine = ["test('saves', async () => { await save(); });", "test.skip('saves', save);", "test('saves', async (t) => { await t.test('twice', save); });",
+    "const check = (schema: { test: (value: string) => void }) => { schema.test('a'); };\ncheck({ test: () => {} });"];
+  const forgotten = ["test('saves', async () => { save(); });", "test('saves', async (t) => { t.test('twice', save); });",
+    "test('saves', async ({ test }) => { test('twice', save); });", "test('saves', async (t) => { const ctx = t; ctx.test('twice', save); });"];
+  const isForgotten = async (call: string) => (await broken('typed/c.ts', code(call))).includes('gesso/no-floating-promises');
+  for (const call of fine) assert.equal(await isForgotten(call), false, call);
+  for (const call of forgotten) assert.equal(await isForgotten(call), true, call);
 });
 
 test('an empty catch and a silenced rule both need a reason', async () => {

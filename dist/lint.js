@@ -5,12 +5,12 @@ import comments from '@eslint-community/eslint-plugin-eslint-comments';
 import vue from 'eslint-plugin-vue';
 import tseslint from 'typescript-eslint';
 import { readConfig } from "./config.js";
-import { awaitSubtests } from "./rules/await-subtests.js";
+import { noFloatingPromises } from "./rules/no-floating-promises.js";
 import { noKillByName } from "./rules/no-kill-by-name.js";
 import { noPublicBind } from "./rules/no-public-bind.js";
 const plugin = {
     meta: { name: 'gesso' },
-    rules: { 'await-subtests': awaitSubtests, 'no-kill-by-name': noKillByName, 'no-public-bind': noPublicBind },
+    rules: { 'no-floating-promises': noFloatingPromises, 'no-kill-by-name': noKillByName, 'no-public-bind': noPublicBind },
 };
 const SCRIPT = ['**/*.{js,mjs,cjs,jsx,ts,mts,cts,tsx}'];
 const TYPESCRIPT = ['**/*.{ts,mts,cts,tsx}'];
@@ -18,7 +18,6 @@ const TESTS = ['**/*.{test,spec}.*', '**/test/**', '**/tests/**', '**/test.mjs']
 const UNUSED = { argsIgnorePattern: '^_', varsIgnorePattern: '^_', caughtErrors: 'none', ignoreRestSiblings: true };
 const everywhere = {
     'gesso/no-kill-by-name': 'error',
-    'gesso/await-subtests': 'error',
     'gesso/no-public-bind': 'error',
     eqeqeq: ['error', 'always', { null: 'ignore' }],
     'no-var': 'error',
@@ -40,8 +39,7 @@ const typescript = {
     '@typescript-eslint/ban-ts-comment': ['error', { 'ts-expect-error': 'allow-with-description', 'ts-ignore': true, 'ts-nocheck': true }],
 };
 const typed = {
-    // Node's own test functions return a promise that the test runner waits for. For subtests, see gesso/await-subtests.
-    '@typescript-eslint/no-floating-promises': ['error', { allowForKnownSafeCalls: [{ from: 'package', package: 'node:test', name: ['test', 'it', 'describe', 'suite'] }] }],
+    'gesso/no-floating-promises': 'error',
     '@typescript-eslint/no-misused-promises': ['error', { checksVoidReturn: false }],
     '@typescript-eslint/await-thenable': 'error',
     '@typescript-eslint/switch-exhaustiveness-check': ['error', { considerDefaultExhaustiveForUnions: true }],
