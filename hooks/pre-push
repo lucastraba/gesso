@@ -9,7 +9,8 @@ for packages in "$root" "$main"; do
   gesso="$packages/node_modules/gesso"
   [ -f "$gesso/dist/cli.js" ] && cmp -s "$root/pnpm-lock.yaml" "$packages/pnpm-lock.yaml" || continue
   version=$(sed -n 's/^ *"version": *"\([^"]*\)".*/\1/p' "$gesso/package.json" | head -n 1)
-  if git show HEAD:package.json | grep -qF "gesso.git#v$version\""; then
+  # pnpm shortens the address it was given to github:lucastraba/gesso#v1.2.3.
+  if git show HEAD:package.json | grep -qE "lucastraba/gesso(\.git)?#v$version\""; then
     GESSO_PACKAGES="$packages" exec node "$gesso/dist/cli.js" push
   fi
 done

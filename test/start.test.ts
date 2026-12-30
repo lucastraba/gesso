@@ -75,10 +75,10 @@ test("a hook in Git's own folder would stop running, so it is named first", () =
 });
 
 test('the hook only runs the gesso that the commit asks for', () => {
-  const pin = (version: string) => {
-    write('package.json', `{ "devDependencies": { "gesso": "git+https://github.com/lucastraba/gesso.git#v${version}" } }`);
+  const pin = (address: string) => {
+    write('package.json', `{ "devDependencies": { "gesso": "${address}" } }`);
     execFileSync('git', ['add', 'package.json'], { cwd: root });
-    execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-qm', version], { cwd: root });
+    execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-qm', 'pin'], { cwd: root });
   };
   mkdirSync(join(root, 'node_modules/gesso/dist'), { recursive: true });
   write('node_modules/gesso/package.json', '{\n  "name": "gesso",\n  "version": "1.2.3"\n}\n');
@@ -86,9 +86,11 @@ test('the hook only runs the gesso that the commit asks for', () => {
   write('pnpm-lock.yaml', '');
   placeHook(root);
   const push = () => spawnSync('sh', [join(root, HOOK)], { cwd: root, encoding: 'utf8' });
-  pin('1.2.3');
-  assert.equal(push().stdout, 'checked\n');
-  pin('1.3.0');
+  for (const address of ['github:lucastraba/gesso#v1.2.3', 'git+https://github.com/lucastraba/gesso.git#v1.2.3']) {
+    pin(address);
+    assert.equal(push().stdout, 'checked\n', address);
+  }
+  pin('github:lucastraba/gesso#v1.3.0');
   assert.equal(push().status, 1);
   assert.match(push().stderr, /pnpm install/);
 });
