@@ -3,13 +3,15 @@
 # This file belongs to gesso: `pnpm gesso fix` puts the current one here.
 root=$(git rev-parse --show-toplevel)
 main=$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")
-# A worktree without packages borrows the main checkout's. Either way they have to be what this checkout locks: after a
-# pull without an install, the old gesso would let through what the new one stops.
+# A worktree without packages borrows the main checkout's. Either way it has to be the gesso this commit asks for: after a
+# pull without an install, the old one would let through what the new one stops.
 for packages in "$root" "$main"; do
-  cli="$packages/node_modules/gesso/dist/cli.js"
-  if [ -f "$cli" ] && cmp -s "$root/pnpm-lock.yaml" "$packages/node_modules/.pnpm/lock.yaml"; then
-    GESSO_PACKAGES="$packages" exec node "$cli" push
+  gesso="$packages/node_modules/gesso"
+  [ -f "$gesso/dist/cli.js" ] || continue
+  version=$(sed -n 's/^ *"version": *"\([^"]*\)".*/\1/p' "$gesso/package.json" | head -n 1)
+  if git show HEAD:package.json | grep -qF "gesso.git#v$version\""; then
+    GESSO_PACKAGES="$packages" exec node "$gesso/dist/cli.js" push
   fi
 done
-echo "Not pushed: the packages here aren't the ones this checkout asks for. Run pnpm install and push again." >&2
+echo "Not pushed: the gesso installed here isn't the one this commit asks for. Run pnpm install and push again." >&2
 exit 1

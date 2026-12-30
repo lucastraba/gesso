@@ -1,7 +1,7 @@
 // gesso join: brings a project in. An empty folder gets a strict TypeScript start with one test; a project that exists gets
 // the checks as they are, with what it already breaks counted.
 import { spawnSync } from 'node:child_process';
-import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { countPassed } from "./count.js";
 import { git } from "./git.js";
@@ -48,6 +48,16 @@ const pnpm = (root, ...args) => {
     if (run.status !== 0)
         throw new Error(`pnpm ${args.join(' ')} failed:\n${`${run.stdout}\n${run.stderr}`.trim().slice(-1500)}`);
 };
+// What a project already has of its own is for whoever joins it to keep or drop, so nothing is touched before that is settled.
+const inTheWay = (root) => {
+    const hooks = spawnSync('git', ['config', 'core.hooksPath'], { cwd: root, encoding: 'utf8' }).stdout.trim();
+    return [
+        ...filesOf(root).filter((file) => /^(eslint\.config\.[cm]?[jt]s|\.eslintrc.*|\.oxlintrc\.json)$/.test(file))
+            .map((file) => `${file}: move it away. Afterwards put the rules worth keeping behind the shared ones: export default [...lint(import.meta.dirname), …]`),
+        ...(existsSync(join(root, HOOK)) || (hooks && hooks !== '.githooks')
+            ? [`${hooks || HOOK}: the project has a push hook already. List what it checks under steps in gesso.json, and remove it`] : []),
+    ];
+};
 export const joinProject = (root) => {
     const write = (file, text) => {
         mkdirSync(join(root, file, '..'), { recursive: true });
@@ -55,17 +65,27 @@ export const joinProject = (root) => {
     };
     if (existsSync(join(root, 'gesso.json')))
         throw new Error('This project already has a gesso.json.');
+    const problems = inTheWay(root);
+    if (problems.length)
+        throw new Error(`Nothing was changed. First settle:\n${problems.join('\n')}`);
     const isNew = filesOf(root).every((file) => /^(README\.md|LICENSE|\.gitignore)$/.test(file));
-    if (isNew)
-        for (const [file, text] of Object.entries(starter(basename(root))))
-            if (!existsSync(join(root, file)))
-                write(file, text);
+    const started = isNew ? Object.entries(starter(basename(root))).filter(([file]) => !existsSync(join(root, file))) : [];
+    for (const [file, text] of started)
+        write(file, text);
     if (!existsSync(join(root, 'package.json')))
         write('package.json', `${JSON.stringify({ name: basename(root), private: true, type: 'module' }, null, 2)}\n`);
     if (isNew)
         symlinkSync('CLAUDE.md', join(root, 'AGENTS.md'));
     const source = process.env.GESSO_SOURCE ?? `git+https://github.com/lucastraba/gesso.git#v${readPackage(own).version}`;
-    pnpm(root, 'add', '-D', ...(isNew ? ['typescript', '@types/node'] : []), source);
+    try {
+        pnpm(root, 'add', '-D', ...(isNew ? ['typescript', '@types/node'] : []), source);
+    }
+    catch (error) {
+        // Half a start would pass for an existing project on the next try.
+        for (const file of isNew ? [...started.map(([name]) => name), 'AGENTS.md'] : [])
+            rmSync(join(root, file), { force: true });
+        throw error;
+    }
     const files = filesOf(root);
     const config = {
         kinds: kindsOf(root, files),
@@ -79,7 +99,8 @@ export const joinProject = (root) => {
     placeHook(root);
     const settings = readPackage(root);
     const old = settings.scripts?.check;
-    settings.scripts = { ...settings.scripts, prepare: 'git config core.hooksPath .githooks || true', check: 'gesso check' };
+    const prepare = settings.scripts?.prepare;
+    settings.scripts = { ...settings.scripts, prepare: prepare ? `(git config core.hooksPath .githooks || true) && ${prepare}` : 'git config core.hooksPath .githooks || true', check: 'gesso check' };
     write('package.json', `${JSON.stringify(settings, null, 2)}\n`);
     git(root, 'config', 'core.hooksPath', '.githooks');
     return [

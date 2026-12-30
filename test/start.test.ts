@@ -1,26 +1,87 @@
-// gesso join up to the point where it installs packages: that part was tried by hand on a new and on existing projects.
+// gesso join with a stand-in for pnpm, which installs nothing. With the real one it was tried on a new project and on two
+// existing ones.
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
-import { mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { after, test } from 'node:test';
+import { delimiter, join } from 'node:path';
+import { after, beforeEach, test } from 'node:test';
 import { HOOK, isHookCurrent, joinProject, placeHook } from '../src/start.ts';
 
-const root = mkdtempSync(join(tmpdir(), 'gesso-start-'));
-after(() => rmSync(root, { recursive: true, force: true }));
-execFileSync('git', ['init', '-q'], { cwd: root });
+const world = mkdtempSync(join(tmpdir(), 'gesso-start-'));
+after(() => rmSync(world, { recursive: true, force: true }));
+mkdirSync(join(world, 'bin'));
+process.env.PATH = `${join(world, 'bin')}${delimiter}${process.env.PATH}`;
+// add: does nothing, or fails. test: says that four tests passed.
+const pnpm = (add: string) => writeFileSync(join(world, 'bin/pnpm'), `#!/bin/sh\ncase "$1" in add) ${add};; -s) echo "ℹ pass 4";; esac\n`, { mode: 0o755 });
+
+let root = '';
+let made = 0;
+const read = (file: string) => readFileSync(join(root, file), 'utf8');
+const write = (file: string, text: string) => writeFileSync(join(root, file), text);
+beforeEach(() => {
+  made += 1;
+  root = join(world, `project-${made}`);
+  mkdirSync(root);
+  execFileSync('git', ['init', '-q', '-b', 'main'], { cwd: root });
+  pnpm('true');
+});
 
 test('the hook lands executable, and an edited one is noticed', () => {
   assert.equal(isHookCurrent(root), false);
   placeHook(root);
   assert.equal(isHookCurrent(root), true);
   assert.ok(statSync(join(root, HOOK)).mode & 0o100);
-  writeFileSync(join(root, HOOK), '#!/bin/sh\n');
+  write(HOOK, '#!/bin/sh\n');
   assert.equal(isHookCurrent(root), false);
 });
 
-test('a project joins once', () => {
-  writeFileSync(join(root, 'gesso.json'), '{}');
+test('an empty folder gets a start, and joins once', () => {
+  joinProject(root);
+  for (const file of ['src/main.ts', 'test/main.test.ts', 'tsconfig.json', 'CLAUDE.md', 'AGENTS.md', 'eslint.config.js', HOOK]) assert.ok(existsSync(join(root, file)), file);
+  assert.equal(JSON.parse(read('gesso.json')).tests[0].atLeast, 4);
   assert.throws(() => joinProject(root), /already has/);
+});
+
+test('a failed install leaves an empty folder empty, so that the next try starts over', () => {
+  pnpm('exit 1');
+  assert.throws(() => joinProject(root), /pnpm add .* failed/);
+  assert.deepEqual(readdirSync(root, { recursive: true, withFileTypes: true }).filter((entry) => !entry.isDirectory() && !`${entry.parentPath}/`.includes('/.git/')).map(({ name }) => name), []);
+  pnpm('true');
+  assert.match(joinProject(root)[0] ?? '', /new project/);
+});
+
+test('an existing project keeps its own prepare step', () => {
+  write('package.json', '{ "name": "old", "scripts": { "prepare": "make types", "check": "tsc && ./more.sh", "test": "x" } }');
+  const said = joinProject(root).join('\n');
+  assert.equal(JSON.parse(read('package.json')).scripts.prepare, '(git config core.hooksPath .githooks || true) && make types');
+  assert.match(said, /"pnpm check" was "tsc && \.\/more\.sh"/);
+});
+
+test("a project's own lint config or hook is never written over", () => {
+  write('package.json', '{ "name": "old" }');
+  write('eslint.config.js', 'export default [mine];\n');
+  mkdirSync(join(root, '.githooks'));
+  write(HOOK, '#!/bin/sh\nmake check\n');
+  assert.throws(() => joinProject(root), /Nothing was changed[\s\S]*eslint\.config\.js[\s\S]*pre-push/);
+  assert.equal(read('eslint.config.js'), 'export default [mine];\n');
+  assert.equal(existsSync(join(root, 'gesso.json')), false);
+});
+
+test('the hook only runs the gesso that the commit asks for', () => {
+  const pin = (version: string) => {
+    write('package.json', `{ "devDependencies": { "gesso": "git+https://github.com/lucastraba/gesso.git#v${version}" } }`);
+    execFileSync('git', ['add', 'package.json'], { cwd: root });
+    execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-qm', version], { cwd: root });
+  };
+  mkdirSync(join(root, 'node_modules/gesso/dist'), { recursive: true });
+  write('node_modules/gesso/package.json', '{\n  "name": "gesso",\n  "version": "1.2.3"\n}\n');
+  write('node_modules/gesso/dist/cli.js', "console.log('checked');\n");
+  placeHook(root);
+  const push = () => spawnSync('sh', [join(root, HOOK)], { cwd: root, encoding: 'utf8' });
+  pin('1.2.3');
+  assert.equal(push().stdout, 'checked\n');
+  pin('1.3.0');
+  assert.equal(push().status, 1);
+  assert.match(push().stderr, /pnpm install/);
 });
