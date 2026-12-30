@@ -10,7 +10,7 @@ import { git } from './git.ts';
 import { stateDir } from './state.ts';
 
 export type Finding = { file: string; problem: string; why: string; blocks: boolean; answer?: string };
-// commit: who wrote the reviewed commit, when, and its subject. That survives a rebase, so it finds the same work again.
+// commit: who wrote the reviewed commit and when. That survives a rebase, so it finds the same work again.
 export type Review = { project: string; sha: string; commit: string; at: string; reviewer: string; files: FileChange[]; loosened: string[]; findings: Finding[] };
 
 // More new lines than this after a review is a change of its own.
@@ -139,7 +139,7 @@ const ask = (root: string, base: string, sha: string, text: string): Answer => {
   }
 };
 
-const commitsIn = (root: string, range: string): string[] => git(root, 'log', '--format=%ae %at %s', range).split('\n').filter(Boolean);
+const commitsIn = (root: string, range: string): string[] => git(root, 'log', '--format=%ae %at', range).split('\n').filter(Boolean);
 
 export const review = (root: string, project: string, base: string, sha: string): Review | null => {
   const files = changesOf(root, base, sha);
@@ -178,21 +178,20 @@ const differs = (done: Review, { files }: Change): FileChange[] => {
   return [...files.filter(({ file, hash }) => read.get(file) !== hash), ...done.files.filter(({ file }) => !now.has(file))];
 };
 
-// Whether this is the reviewed work plus a small fix for what the review found. The reviewed commit has to be among the
-// ones that aren't on main yet, so neither other work nor what comes after the push can borrow the review.
-const isFixed = (root: string, done: Review, change: Change): boolean => {
+// Whether this is the reviewed work, as it was or plus a small fix for what the review found. The reviewed commit has to be
+// among the ones that aren't on main yet, so neither other work nor what comes after the push can borrow the review.
+const speaksFor = (root: string, done: Review, change: Change): boolean => {
   const { base, sha, weaker } = change;
-  if (!done.findings.length || weaker.some((line) => !done.loosened.includes(line))) return false;
   if (!commitsIn(root, `${base}..${sha}`).includes(done.commit)) return false;
+  if (!differs(done, change).length) return true;
+  if (!done.findings.length || weaker.some((line) => !done.loosened.includes(line))) return false;
   const read = new Set(done.files.map(({ file }) => file));
   return differs(done, change).reduce((sum, { file, lines }) => sum + (read.has(file) ? sinceReview(root, done.sha, sha, file) ?? lines : lines), 0) <= FIX_LINES;
 };
 
-// The review that speaks for a change. Agents share a project's reviews, so an exact match goes before a newer one.
-const reviewOf = (root: string, project: string, change: Change): Review | undefined => {
-  const all = reviewsOf(project);
-  return all.find((done) => !differs(done, change).length) ?? all.find((done) => isFixed(root, done, change));
-};
+// The newest review that speaks for a change.
+const reviewOf = (root: string, project: string, change: Change): Review | undefined =>
+  reviewsOf(project).find((done) => speaksFor(root, done, change));
 
 export const answer = (root: string, project: string, base: string, sha: string, number: number, text: string): Finding => {
   const done = reviewOf(root, project, changeAt(root, base, sha));

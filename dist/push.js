@@ -68,7 +68,7 @@ const copyCommit = (root, packages, sha) => {
 const record = (entry) => {
     const log = join(stateDir(), 'push.jsonl');
     mkdirSync(dirname(log), { recursive: true });
-    appendFileSync(log, `${JSON.stringify({ at: new Date().toISOString(), host: hostname(), ...entry })}\n`);
+    appendFileSync(log, `${JSON.stringify({ at: new Date().toISOString(), host: hostname(), noReview: process.env.GESSO_NO_REVIEW, ...entry })}\n`);
 };
 export const checkPush = async (root, packages, { sha, ref }) => {
     const project = projectOf(root);
@@ -91,8 +91,7 @@ export const checkPush = async (root, packages, { sha, ref }) => {
         rmSync(copy, { recursive: true, force: true });
     }
     const ok = outcomes.every((outcome) => outcome.ok);
-    const noReview = process.env.GESSO_NO_REVIEW;
-    record({ project, sha, tree: git(root, 'rev-parse', `${sha}^{tree}`), ref, checked: true, ok, ...(noReview ? { noReview } : {}), seconds: (Date.now() - started) / 1000, ran: outcomes.map((outcome) => ({ name: outcome.name, ok: outcome.ok })) });
+    record({ project, sha, tree: git(root, 'rev-parse', `${sha}^{tree}`), ref, checked: true, ok, seconds: (Date.now() - started) / 1000, ran: outcomes.map((outcome) => ({ name: outcome.name, ok: outcome.ok })) });
     const end = ok ? '' : '\nNot pushed. Fix the lines above (`pnpm gesso fix` does what can be done by itself), commit, push again.';
     return { ok, text: `${summary(outcomes)}${end}` };
 };

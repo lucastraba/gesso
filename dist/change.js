@@ -2,17 +2,20 @@
 import { createHash } from 'node:crypto';
 import { parseBaseline, totals } from "./baseline.js";
 import { fileAt, git } from "./git.js";
-// Generated files are left out too: dist/ is compared with its source by the check.
-const PROSE = /(^|\/)dist\/|\.(md|mdx|txt|png|jpe?g|gif|svg|webp|ico|pdf|woff2?|excalidraw)$|(^|\/)(LICENSE|\.gitignore|pnpm-lock\.yaml|uv\.lock)$/;
+const BUILT = /(^|\/)dist\//;
+const PROSE = /\.(md|mdx|txt|png|jpe?g|gif|svg|webp|ico|pdf|woff2?|excalidraw)$|(^|\/)(LICENSE|\.gitignore|pnpm-lock\.yaml|uv\.lock)$/;
 const changedLines = (diff) => diff.split('\n').filter((line) => /^[+-]/.test(line) && !/^(\+\+\+|---) /.test(line));
 const hashOf = (lines) => createHash('sha1').update(lines.join('\n')).digest('hex');
 // The hash covers only the added and removed lines, so a rebase that leaves the change alone keeps its review.
-export const changesOf = (root, base, sha) => git(root, 'diff', '--name-only', '-z', '--no-renames', base, sha)
-    .split('\0').filter((file) => file && !PROSE.test(file))
-    .map((file) => {
-    const lines = changedLines(git(root, 'diff', '--no-renames', base, sha, '--', file));
-    return { file, lines: lines.length, hash: hashOf(lines) };
-});
+// Built files are left out next to the source they come from. On their own they are what somebody changed.
+export const changesOf = (root, base, sha) => {
+    const code = git(root, 'diff', '--name-only', '-z', '--no-renames', base, sha).split('\0').filter((file) => file && !PROSE.test(file));
+    const written = code.filter((file) => !BUILT.test(file));
+    return (written.length ? written : code).map((file) => {
+        const lines = changedLines(git(root, 'diff', '--no-renames', base, sha, '--', file));
+        return { file, lines: lines.length, hash: hashOf(lines) };
+    });
+};
 const GATE = /(^|\/)(gesso\.json|eslint\.config\.[a-z]+|tsconfig[^/]*\.json|vitest\.config\.[a-z]+)$|(^|\/)\.githooks\//;
 const TEST = /\.(test|spec)\.[a-z]+$|(^|\/)(test\.mjs|test_[^/]*\.py)$/;
 // Raising the number of tests that must pass is what adding tests asks for, and weakens nothing.
@@ -20,6 +23,11 @@ const onlyMoreTests = (root, base, sha) => {
     const [before, after] = [base, sha].map((commit) => JSON.parse(fileAt(root, commit, 'gesso.json') ?? '{}'));
     const without = (config) => JSON.stringify({ ...config, tests: config?.tests?.map((step) => ({ ...step, atLeast: 0 })) });
     return without(before) === without(after) && (after?.tests ?? []).every(({ atLeast = 0 }, index) => atLeast >= (before?.tests?.[index]?.atLeast ?? 0));
+};
+// A test script that names fewer files is still green, so a script that was changed or removed is worth a look.
+const changedScripts = (root, base, sha, file) => {
+    const [before = {}, after = {}] = [base, sha].map((commit) => JSON.parse(fileAt(root, commit, file) ?? '{}').scripts);
+    return Object.keys(before).filter((name) => before[name] !== after[name]).map((name) => `${file}: the script "${name}" is now ${after[name] ?? 'gone'}`);
 };
 // Every way this change makes the checks weaker, as far as a script can tell. The reviewer judges each one. The hashes tell
 // one skipped test or edit from the next, so a later one in the same file is read again.
@@ -31,6 +39,8 @@ export const loosened = (root, base, sha) => {
         const edit = () => hashOf(changedLines(git(root, 'diff', '--no-renames', base, sha, '--', file))).slice(0, 7);
         if (GATE.test(file) && status !== 'A' && !(status === 'M' && file === 'gesso.json' && onlyMoreTests(root, base, sha)))
             found.push(`${file} was ${status === 'D' ? 'deleted' : `changed (${edit()})`}: it decides what is checked`);
+        if (/(^|\/)package\.json$/.test(file))
+            found.push(...changedScripts(root, base, sha, file));
         if (TEST.test(file) && status === 'D')
             found.push(`${file} was deleted: it holds tests`);
         if (status === 'D' || PROSE.test(file))

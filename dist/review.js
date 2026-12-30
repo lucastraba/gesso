@@ -126,7 +126,7 @@ const ask = (root, base, sha, text) => {
         rmSync(copy, { recursive: true, force: true });
     }
 };
-const commitsIn = (root, range) => git(root, 'log', '--format=%ae %at %s', range).split('\n').filter(Boolean);
+const commitsIn = (root, range) => git(root, 'log', '--format=%ae %at', range).split('\n').filter(Boolean);
 export const review = (root, project, base, sha) => {
     const files = changesOf(root, base, sha);
     if (!files.length)
@@ -159,22 +159,21 @@ const differs = (done, { files }) => {
     const now = new Set(files.map(({ file }) => file));
     return [...files.filter(({ file, hash }) => read.get(file) !== hash), ...done.files.filter(({ file }) => !now.has(file))];
 };
-// Whether this is the reviewed work plus a small fix for what the review found. The reviewed commit has to be among the
-// ones that aren't on main yet, so neither other work nor what comes after the push can borrow the review.
-const isFixed = (root, done, change) => {
+// Whether this is the reviewed work, as it was or plus a small fix for what the review found. The reviewed commit has to be
+// among the ones that aren't on main yet, so neither other work nor what comes after the push can borrow the review.
+const speaksFor = (root, done, change) => {
     const { base, sha, weaker } = change;
-    if (!done.findings.length || weaker.some((line) => !done.loosened.includes(line)))
-        return false;
     if (!commitsIn(root, `${base}..${sha}`).includes(done.commit))
+        return false;
+    if (!differs(done, change).length)
+        return true;
+    if (!done.findings.length || weaker.some((line) => !done.loosened.includes(line)))
         return false;
     const read = new Set(done.files.map(({ file }) => file));
     return differs(done, change).reduce((sum, { file, lines }) => sum + (read.has(file) ? sinceReview(root, done.sha, sha, file) ?? lines : lines), 0) <= FIX_LINES;
 };
-// The review that speaks for a change. Agents share a project's reviews, so an exact match goes before a newer one.
-const reviewOf = (root, project, change) => {
-    const all = reviewsOf(project);
-    return all.find((done) => !differs(done, change).length) ?? all.find((done) => isFixed(root, done, change));
-};
+// The newest review that speaks for a change.
+const reviewOf = (root, project, change) => reviewsOf(project).find((done) => speaksFor(root, done, change));
 export const answer = (root, project, base, sha, number, text) => {
     const done = reviewOf(root, project, changeAt(root, base, sha));
     if (!done)

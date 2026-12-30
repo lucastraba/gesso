@@ -32,15 +32,6 @@ const main = async (): Promise<number> => {
     }
     return ok ? 0 : 1;
   }
-  if (!hasConfig(root)) {
-    console.error(`${root} has no gesso.json.`);
-    return 1;
-  }
-  if (command === 'check') {
-    const outcomes = await check(root, options.includes('--quick'));
-    console.log(summary(outcomes));
-    return outcomes.every((outcome) => outcome.ok) ? 0 : 1;
-  }
   if (command === 'review') {
     const sha = git(root, 'rev-parse', 'HEAD');
     const base = baseOf(root, sha);
@@ -54,6 +45,15 @@ const main = async (): Promise<number> => {
     const finding = answer(root, projectOf(root), baseOf(root, sha) ?? sha, sha, Number(options[0]), options.slice(1).join(' '));
     console.log(`Answered: ${finding.file}: ${finding.problem}`);
     return 0;
+  }
+  if (!hasConfig(root)) {
+    console.error(`${root} has no gesso.json.`);
+    return 1;
+  }
+  if (command === 'check') {
+    const outcomes = await check(root, options.includes('--quick'));
+    console.log(summary(outcomes));
+    return outcomes.every((outcome) => outcome.ok) ? 0 : 1;
   }
   if (command === 'fix') return eslint('--fix', ...(existsSync(join(root, 'eslint-suppressions.json')) ? ['--prune-suppressions'] : []));
   if (command === 'baseline') return eslint('--suppress-all');

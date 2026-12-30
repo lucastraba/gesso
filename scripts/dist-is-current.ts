@@ -1,4 +1,5 @@
 // Projects run dist/, because Node refuses TypeScript inside node_modules. It is committed, so it must match src/.
+// Building it checks the types too.
 import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';

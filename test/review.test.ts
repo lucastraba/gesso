@@ -22,7 +22,7 @@ const commit = (files: Record<string, string>): string => {
   for (const [file, text] of Object.entries(files)) writeFileSync(join(root, file), text);
   git('add', '.');
   commits += 1;
-  git('commit', '-qm', `change ${commits}`);
+  git('commit', '-qm', 'change', `--date=${1_800_000_000 + commits} +0000`);
   return git('rev-parse', 'HEAD');
 };
 const says = (...findings: object[]) => {
@@ -220,4 +220,30 @@ test('asking for more tests is no weakening, asking for fewer is', () => {
   assert.deepEqual(loosened(root, base(), git('rev-parse', 'HEAD')), []);
   commit(config(9));
   assert.equal(loosened(root, base(), git('rev-parse', 'HEAD')).length, 1);
+});
+
+test('the same lines again after the push are new work', () => {
+  commit({ 'a.js': 'const one = () => {\n  return false;\n};\n\n\n\n\n\nconst two = () => {\n  return false;\n};\n' });
+  says();
+  read();
+  ship();
+  commit({ 'a.js': 'const one = () => {\n  return true;\n};\n\n\n\n\n\nconst two = () => {\n  return false;\n};\n' });
+  read();
+  ship();
+  commit({ 'a.js': 'const one = () => {\n  return true;\n};\n\n\n\n\n\nconst two = () => {\n  return true;\n};\n' });
+  assert.match(problem() ?? '', /No fresh agent/);
+});
+
+test('a test script that changed is pointed out, a new script is not', () => {
+  git('checkout', '-q', 'main');
+  commit({ 'package.json': '{ "scripts": { "test": "node --test" } }' });
+  git('checkout', '-q', '-B', 'work');
+  commit({ 'package.json': '{ "scripts": { "test": "node --test one.test.js", "start": "node ." } }' });
+  assert.deepEqual(loosened(root, base(), git('rev-parse', 'HEAD')), ['package.json: the script "test" is now node --test one.test.js']);
+});
+
+test('a built file counts when its source did not change', () => {
+  mkdirSync(join(root, 'dist'));
+  commit({ 'dist/a.js': 'stop();\n' });
+  assert.match(problem() ?? '', /No fresh agent/);
 });
