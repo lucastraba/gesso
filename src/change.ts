@@ -26,12 +26,16 @@ export const changesOf = (root: string, base: string, sha: string): FileChange[]
 const GATE = /(^|\/)(gesso\.json|eslint\.config\.[a-z]+|tsconfig[^/]*\.json|vitest\.config\.[a-z]+)$|(^|\/)\.githooks\//;
 const TEST = /\.(test|spec)\.[a-z]+$|(^|\/)(test\.mjs|test_[^/]*\.py)$/;
 
-// Raising the number of tests that must pass is what adding tests asks for, and weakens nothing.
-const onlyMoreTests = (root: string, base: string, sha: string): boolean => {
-  type Tests = { tests?: { atLeast?: number }[] };
-  const [before, after] = [base, sha].map((commit) => JSON.parse(fileAt(root, commit, 'gesso.json') ?? '{}') as Tests);
-  const without = (config?: Tests): string => JSON.stringify({ ...config, tests: config?.tests?.map((step) => ({ ...step, atLeast: 0 })) });
-  return without(before) === without(after) && (after?.tests ?? []).every(({ atLeast = 0 }, index) => atLeast >= (before?.tests?.[index]?.atLeast ?? 0));
+// gesso.json, compared by meaning: raising the number of tests that must pass is what adding tests asks for.
+const changedConfig = (root: string, base: string, sha: string): string[] => {
+  type Tests = { tests?: { name?: string; atLeast?: number }[] };
+  const [before = {}, after = {}] = [base, sha].map((commit) => JSON.parse(fileAt(root, commit, 'gesso.json') ?? '{}') as Tests);
+  const rest = (config: Tests): string => JSON.stringify({ ...config, tests: config.tests?.map((step) => ({ ...step, atLeast: 0 })) });
+  const fewer = (after.tests ?? []).flatMap(({ name, atLeast = 0 }) => {
+    const was = before.tests?.find((step) => step.name === name)?.atLeast ?? 0;
+    return atLeast < was ? [`gesso.json: "${name}" asks for ${atLeast} tests, it was ${was}`] : [];
+  });
+  return [...(rest(before) === rest(after) ? [] : [`gesso.json was changed (${hashOf([rest(after)]).slice(0, 7)}): it decides what is checked`]), ...fewer];
 };
 
 // A test script that names fewer files is still green, so a script that was changed or removed is worth a look.
@@ -49,7 +53,8 @@ export const loosened = (root: string, base: string, sha: string): string[] => {
   for (let at = 0; at + 1 < parts.length; at += 2) {
     const status = parts[at], file = parts[at + 1] ?? '';
     const edit = (): string => hashOf(changedLines(git(root, 'diff', '--no-renames', base, sha, '--', file))).slice(0, 7);
-    if (GATE.test(file) && status !== 'A' && !(status === 'M' && file === 'gesso.json' && onlyMoreTests(root, base, sha))) found.push(`${file} was ${status === 'D' ? 'deleted' : `changed (${edit()})`}: it decides what is checked`);
+    if (status === 'M' && file === 'gesso.json') found.push(...changedConfig(root, base, sha));
+    else if (GATE.test(file) && status !== 'A') found.push(`${file} was ${status === 'D' ? 'deleted' : `changed (${edit()})`}: it decides what is checked`);
     if (/(^|\/)package\.json$/.test(file)) found.push(...changedScripts(root, base, sha, file));
     if (TEST.test(file) && status === 'D') found.push(`${file} was deleted: it holds tests`);
     if (status === 'D' || PROSE.test(file)) continue;

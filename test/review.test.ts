@@ -222,7 +222,21 @@ test('asking for more tests is no weakening, asking for fewer is', () => {
   commit(config(12));
   assert.deepEqual(loosened(root, base(), git('rev-parse', 'HEAD')), []);
   commit(config(9));
-  assert.equal(loosened(root, base(), git('rev-parse', 'HEAD')).length, 1);
+  assert.deepEqual(loosened(root, base(), git('rev-parse', 'HEAD')), ['gesso.json: "tests" asks for 9 tests, it was 10']);
+});
+
+test('a fix may bring a test, and raise the count with it', () => {
+  const config = (kinds: string[], atLeast: number) => ({ 'gesso.json': JSON.stringify({ kinds, tests: [{ name: 'tests', run: 'x', atLeast }] }) });
+  git('checkout', '-q', 'main');
+  commit(config(['node'], 10));
+  git('checkout', '-q', '-B', 'work');
+  commit({ ...config(['node', 'python'], 10), 'a.js': 'stop();\n' });
+  says(finding(false));
+  read();
+  commit({ ...config(['node', 'python'], 11), 'a.test.js': 'test(); test();\n' });
+  assert.equal(problem(), null);
+  commit(config(['node'], 11));
+  assert.match(problem() ?? '', /No fresh agent/);
 });
 
 test('the same lines again after the push are new work', () => {
