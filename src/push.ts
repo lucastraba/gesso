@@ -7,7 +7,7 @@ import { basename, dirname, join } from 'node:path';
 import { growth, parseBaseline } from './baseline.ts';
 import { check, summary, type Outcome } from './check.ts';
 import { fileAt, git } from './git.ts';
-import { missing } from './review.ts';
+import { land, missing } from './review.ts';
 import { stateDir } from './state.ts';
 
 export type Push = { sha: string; ref: string };
@@ -34,10 +34,12 @@ export const projectOf = (root: string): string => {
   return basename(remote || root).replace(/\.git$/, '');
 };
 
+const isMain = (ref: string): boolean => /^refs\/heads\/(main|master)$/.test(ref);
+
 // Only main needs a review: a branch is still being worked on. With no review possible (every model is out of quota, say)
 // GESSO_NO_REVIEW="why" lets a push through, and the reason is kept.
 const checkReview = (root: string, { sha, ref }: Push, base: string | null): Outcome[] => {
-  if (base === null || !/^refs\/heads\/(main|master)$/.test(ref)) return [];
+  if (base === null || !isMain(ref)) return [];
   const problem = process.env.GESSO_NO_REVIEW ? null : missing(root, projectOf(root), base, sha);
   return [{ name: process.env.GESSO_NO_REVIEW ? 'review left out' : 'review', ok: problem === null, seconds: 0, output: problem ?? '' }];
 };
@@ -98,6 +100,7 @@ export const checkPush = async (root: string, packages: string, { sha, ref }: Pu
     rmSync(copy, { recursive: true, force: true });
   }
   const ok = outcomes.every((outcome) => outcome.ok);
+  if (ok && base !== null && isMain(ref)) land(root, project, base, sha);
   const noReview = process.env.GESSO_NO_REVIEW;
   record({ project, sha, tree: git(root, 'rev-parse', `${sha}^{tree}`), ref, checked: true, ok, ...(noReview ? { noReview } : {}), seconds: (Date.now() - started) / 1000, ran: outcomes.map((outcome) => ({ name: outcome.name, ok: outcome.ok })) });
   const end = ok ? '' : '\nNot pushed. Fix the lines above (`pnpm gesso fix` does what can be done by itself), commit, push again.';

@@ -1,7 +1,8 @@
 import { spawnSync } from 'node:child_process';
 
 export const git = (root: string, ...args: string[]): string => {
-  const run = spawnSync('git', args, { cwd: root, encoding: 'utf8', maxBuffer: 1 << 28 });
+  // Names with accents come back as they are, not as "ni\\303\\261o.md".
+  const run = spawnSync('git', ['-c', 'core.quotePath=false', ...args], { cwd: root, encoding: 'utf8', maxBuffer: 1 << 28 });
   if (run.status !== 0) throw new Error(`git ${args.join(' ')}: ${run.stderr.trim()}`);
   return run.stdout.trimEnd();
 };

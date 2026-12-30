@@ -6,7 +6,8 @@
 // gesso answer <n> "…"    what was done about finding n, or why it isn't a problem
 // gesso push              the pre-push hook (.githooks/pre-push)
 import { spawnSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { check, lintArgs, summary } from "./check.js";
 import { hasConfig } from "./config.js";
 import { git } from "./git.js";
@@ -47,12 +48,13 @@ const main = async () => {
         return 0;
     }
     if (command === 'answer') {
-        const finding = answer(projectOf(root), Number(options[0]), options.slice(1).join(' '));
+        const sha = git(root, 'rev-parse', 'HEAD');
+        const finding = answer(root, projectOf(root), baseOf(root, sha) ?? sha, sha, Number(options[0]), options.slice(1).join(' '));
         console.log(`Answered: ${finding.file}: ${finding.problem}`);
         return 0;
     }
     if (command === 'fix')
-        return eslint('--fix', '--prune-suppressions');
+        return eslint('--fix', ...(existsSync(join(root, 'eslint-suppressions.json')) ? ['--prune-suppressions'] : []));
     if (command === 'baseline')
         return eslint('--suppress-all');
     console.error('Use: gesso check [--quick] | fix | baseline | review | answer <number> "<text>" | push');

@@ -7,7 +7,7 @@ import { basename, dirname, join } from 'node:path';
 import { growth, parseBaseline } from "./baseline.js";
 import { check, summary } from "./check.js";
 import { fileAt, git } from "./git.js";
-import { missing } from "./review.js";
+import { land, missing } from "./review.js";
 import { stateDir } from "./state.js";
 const BASELINE = 'eslint-suppressions.json';
 // Git sends one line per ref: <local ref> <local sha> <remote ref> <remote sha>. A deleted branch has only zeros.
@@ -28,10 +28,11 @@ export const projectOf = (root) => {
     const remote = spawnSync('git', ['remote', 'get-url', 'origin'], { cwd: root, encoding: 'utf8' }).stdout.trim();
     return basename(remote || root).replace(/\.git$/, '');
 };
+const isMain = (ref) => /^refs\/heads\/(main|master)$/.test(ref);
 // Only main needs a review: a branch is still being worked on. With no review possible (every model is out of quota, say)
 // GESSO_NO_REVIEW="why" lets a push through, and the reason is kept.
 const checkReview = (root, { sha, ref }, base) => {
-    if (base === null || !/^refs\/heads\/(main|master)$/.test(ref))
+    if (base === null || !isMain(ref))
         return [];
     const problem = process.env.GESSO_NO_REVIEW ? null : missing(root, projectOf(root), base, sha);
     return [{ name: process.env.GESSO_NO_REVIEW ? 'review left out' : 'review', ok: problem === null, seconds: 0, output: problem ?? '' }];
@@ -86,6 +87,8 @@ export const checkPush = async (root, packages, { sha, ref }) => {
         rmSync(copy, { recursive: true, force: true });
     }
     const ok = outcomes.every((outcome) => outcome.ok);
+    if (ok && base !== null && isMain(ref))
+        land(root, project, base, sha);
     const noReview = process.env.GESSO_NO_REVIEW;
     record({ project, sha, tree: git(root, 'rev-parse', `${sha}^{tree}`), ref, checked: true, ok, ...(noReview ? { noReview } : {}), seconds: (Date.now() - started) / 1000, ran: outcomes.map((outcome) => ({ name: outcome.name, ok: outcome.ok })) });
     const end = ok ? '' : '\nNot pushed. Fix the lines above (`pnpm gesso fix` does what can be done by itself), commit, push again.';

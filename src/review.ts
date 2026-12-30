@@ -1,6 +1,7 @@
 // The review before main: a fresh agent that didn't write the code reads the change once, read-only. What it calls blocking
 // is fixed or answered in writing. There is one round: small fixes after it don't start another.
 import { spawnSync } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
@@ -9,7 +10,8 @@ import { git } from './git.ts';
 import { stateDir } from './state.ts';
 
 export type Finding = { file: string; problem: string; why: string; blocks: boolean; answer?: string };
-export type Review = { project: string; sha: string; at: string; reviewer: string; files: FileChange[]; loosened: string[]; findings: Finding[] };
+// landed: the commit pushed to main with this work. Once main has it, the review speaks only for exactly what it read.
+export type Review = { project: string; base: string; sha: string; landed?: string; at: string; reviewer: string; files: FileChange[]; loosened: string[]; findings: Finding[] };
 
 // More new lines than this after a review is a change of its own.
 const FIX_LINES = 150;
@@ -28,8 +30,9 @@ export const reviewsOf = (project: string): Review[] => {
 const SCHEMA = {
   type: 'object',
   additionalProperties: false,
-  required: ['findings'],
+  required: ['proof', 'findings'],
   properties: {
+    proof: { type: 'string', description: 'the message of the tag review-proof' },
     findings: {
       type: 'array',
       items: {
@@ -49,7 +52,8 @@ const SCHEMA = {
 
 export const brief = (base: string, sha: string, weaker: string[]): string => [
   `Code review of one change in this repository: git diff ${base} ${sha}. You did not write it. Read-only: no edits, no git writes, no comments anywhere.`,
-  'Read the changed code and what calls it. Correctness first, then data loss, security, and tests that are missing or can\'t fail.',
+  'First run: git show --no-patch review-proof. Put the word in its message in "proof": it shows that you could read this repository. If the command fails, leave "proof" empty.',
+  'Read CLAUDE.md or AGENTS.md if there is one, the changed code, and what calls it. Correctness first, then data loss, security, and tests that are missing or can\'t fail.',
   'This is the only round. Set "blocks" to true only for a defect that could plausibly reach the person using this, with a concrete case that triggers it. These are one person\'s own tools: style, wording and cases that need several coincidences never block. Report those only when they are worth a line, with "blocks" false. No findings is a fine answer.',
   weaker.length
     ? `This change makes the checks weaker in these ways. Judge each one: is it needed, and does its written reason hold? One that only makes a failing check pass blocks.\n${weaker.map((line) => `- ${line}`).join('\n')}`
@@ -58,9 +62,12 @@ export const brief = (base: string, sha: string, weaker: string[]): string => [
 
 type Answer = { reviewer: string; findings: Finding[] };
 
-const parse = (text: string): Finding[] => {
-  const { findings } = JSON.parse(text) as { findings?: unknown };
+// A sandbox that can't start a command still lets a model answer "no findings" (Codex on nyx, 2026-12-30), so the word
+// it could only have read from the repository has to come back.
+const parse = (text: string, proof: string): Finding[] => {
+  const { findings, proof: said } = JSON.parse(text) as { findings?: unknown; proof?: unknown };
   if (!Array.isArray(findings)) throw new Error('the reviewer gave no list of findings');
+  if (typeof said !== 'string' || !said.includes(proof)) throw new Error('the reviewer could not read the repository');
   return findings as Finding[];
 };
 
@@ -69,7 +76,7 @@ const PLACES = [join(homedir(), '.local/bin'), '/home/linuxbrew/.linuxbrew/bin',
 const find = (program: string): string | null =>
   [...(process.env.PATH ?? '').split(delimiter), ...PLACES].map((place) => join(place, program)).find((path) => existsSync(path)) ?? null;
 
-type Room = { repo: string; schema: string; out: string; text: string };
+type Room = { repo: string; schema: string; out: string; text: string; proof: string };
 type Reviewer = { name: string; read: (room: Room) => Finding[] };
 
 const start = (program: string, args: string[], { repo, text }: Room): string => {
@@ -83,26 +90,27 @@ const start = (program: string, args: string[], { repo, text }: Room): string =>
 const codex: Reviewer = {
   name: 'codex',
   read: (room) => {
-    start('codex', ['exec', '--sandbox', 'read-only', '--ephemeral', '--output-schema', room.schema, '-o', room.out, '-'], room);
-    return parse(readFileSync(room.out, 'utf8'));
+    start('codex', ['exec', '--ignore-user-config', '--sandbox', 'read-only', '--ephemeral', '--output-schema', room.schema, '-o', room.out, '-'], room);
+    return parse(readFileSync(room.out, 'utf8'), room.proof);
   },
 };
 
 const claude: Reviewer = {
   name: 'claude',
   read: (room) => {
-    const stdout = start('claude', ['-p', '--output-format', 'json', '--json-schema', readFileSync(room.schema, 'utf8'), '--no-session-persistence',
+    const stdout = start('claude', ['-p', '--setting-sources', '', '--output-format', 'json', '--json-schema', readFileSync(room.schema, 'utf8'), '--no-session-persistence',
       '--tools', 'Read,Grep,Glob,Bash', '--allowedTools', 'Read,Grep,Glob,Bash(git diff:*),Bash(git show:*),Bash(git log:*)'], room);
     const { structured_output: found, is_error: failed, result } = JSON.parse(stdout) as { structured_output?: unknown; is_error?: boolean; result?: string };
     if (failed || !found) throw new Error(result?.slice(-400) ?? 'no findings came back');
-    return parse(JSON.stringify(found));
+    return parse(JSON.stringify(found), room.proof);
   },
 };
 
-// The other company's model first, because its blind spots differ from the author's. Codex marks the shells it opens.
+// Both leave the machine's own settings out: nyx's Codex pointed at a model that had been retired, and Claude's settings
+// allow more than reading. The other company's model first, because its blind spots differ from the author's. Codex marks the shells it opens.
 const reviewers = (): Reviewer[] => {
   const custom = process.env.GESSO_REVIEWER;
-  if (custom) return [{ name: 'custom', read: (room) => { start(custom, [room.out], room); return parse(readFileSync(room.out, 'utf8')); } }];
+  if (custom) return [{ name: 'custom', read: (room) => { start(custom, [room.out], room); return parse(readFileSync(room.out, 'utf8'), room.proof); } }];
   return process.env.CODEX_THREAD_ID ? [claude, codex] : [codex, claude];
 };
 
@@ -110,11 +118,12 @@ const reviewers = (): Reviewer[] => {
 const ask = (root: string, base: string, sha: string, text: string): Answer => {
   const copy = mkdtempSync(join(tmpdir(), 'gesso-review-'));
   try {
-    const room: Room = { repo: join(copy, 'repo'), schema: join(copy, 'schema.json'), out: join(copy, 'out.json'), text };
+    const room: Room = { repo: join(copy, 'repo'), schema: join(copy, 'schema.json'), out: join(copy, 'out.json'), text, proof: randomBytes(6).toString('hex') };
     git(root, 'clone', '-q', '--no-checkout', root, room.repo);
     git(room.repo, 'fetch', '-q', root, base, sha);
     git(room.repo, 'checkout', '-q', '--detach', sha);
     git(room.repo, 'remote', 'remove', 'origin');
+    git(room.repo, '-c', 'user.name=gesso', '-c', 'user.email=gesso@localhost', 'tag', '-a', 'review-proof', '-m', room.proof, sha);
     writeFileSync(room.schema, JSON.stringify(SCHEMA));
     const failures: string[] = [];
     for (const { name, read } of reviewers()) {
@@ -135,19 +144,9 @@ export const review = (root: string, project: string, base: string, sha: string)
   if (!files.length) return null;
   const weaker = loosened(root, base, sha);
   const answer = ask(root, base, sha, brief(base, sha, weaker));
-  const done: Review = { project, sha, at: new Date().toISOString(), files, loosened: weaker, ...answer };
+  const done: Review = { project, base, sha, at: new Date().toISOString(), files, loosened: weaker, ...answer };
   save(done);
   return done;
-};
-
-export const answer = (project: string, number: number, text: string): Finding => {
-  const [latest] = reviewsOf(project);
-  const finding = latest?.findings[number - 1];
-  if (!latest || !finding) throw new Error(`There is no finding ${number} in the last review of ${project}.`);
-  if (text.trim().length < 8) throw new Error('Say what was changed, or why it is not a problem.');
-  finding.answer = text.trim();
-  save(latest);
-  return finding;
 };
 
 export const describe = ({ findings, loosened: weaker, sha }: Review): string => {
@@ -167,29 +166,64 @@ const sinceReview = (root: string, reviewed: string, sha: string, file: string):
   }
 };
 
-// Whether a review still speaks for a change: nothing is different since, or only a small fix for what it found. A fix that
-// weakens a check is not one of those.
-const covers = (root: string, done: Review, files: FileChange[], weaker: string[], sha: string): boolean => {
+type Change = { base: string; sha: string; files: FileChange[]; weaker: string[] };
+const changeAt = (root: string, base: string, sha: string): Change => ({ base, sha, files: changesOf(root, base, sha), weaker: loosened(root, base, sha) });
+
+const isExact = (done: Review, { files }: Change): boolean => {
   const read = new Map(done.files.map(({ file, hash }) => [file, hash]));
-  const changed = files.filter(({ file, hash }) => read.get(file) !== hash);
-  if (!changed.length) return true;
-  if (!done.findings.length || weaker.some((line) => !done.loosened.includes(line))) return false;
-  const lines = changed.reduce((sum, { file, lines: all }) => sum + (read.has(file) ? sinceReview(root, done.sha, sha, file) ?? all : all), 0);
+  return files.every(({ file, hash }) => read.get(file) === hash);
+};
+
+const contains = (root: string, sha: string, ancestor: string): boolean =>
+  spawnSync('git', ['merge-base', '--is-ancestor', ancestor, sha], { cwd: root }).status === 0;
+
+// Whether this is the reviewed work plus a small fix for what the review found. Other work in the same project isn't, nor
+// is what follows once the reviewed work is on main, nor a fix that weakens a check.
+const isFixed = (root: string, done: Review, { base, sha, files, weaker }: Change): boolean => {
+  if (!done.findings.length || (done.landed && contains(root, base, done.landed)) || weaker.some((line) => !done.loosened.includes(line))) return false;
+  const read = new Map(done.files.map(({ file, hash }) => [file, hash]));
+  const same = files.some(({ file, hash }) => read.get(file) === hash);
+  if (!same && !(done.base === base && contains(root, sha, done.sha))) return false;
+  const lines = files.filter(({ file, hash }) => read.get(file) !== hash)
+    .reduce((sum, { file, lines: all }) => sum + (read.has(file) ? sinceReview(root, done.sha, sha, file) ?? all : all), 0);
   return lines <= FIX_LINES;
+};
+
+// The review that speaks for a change. Agents share a project's reviews, so an exact match goes before a newer one.
+const reviewOf = (root: string, project: string, change: Change): Review | undefined => {
+  const all = reviewsOf(project);
+  return all.find((done) => isExact(done, change)) ?? all.find((done) => isFixed(root, done, change));
+};
+
+export const answer = (root: string, project: string, base: string, sha: string, number: number, text: string): Finding => {
+  const done = reviewOf(root, project, changeAt(root, base, sha));
+  if (!done) throw new Error('No review speaks for what is committed here. Answer before you add more, or run: pnpm gesso review');
+  const finding = done.findings[number - 1];
+  if (!finding) throw new Error(`There is no finding ${number} in the review of ${done.sha.slice(0, 7)}.`);
+  if (text.trim().length < 8) throw new Error('Say what was changed, or why it is not a problem.');
+  finding.answer = text.trim();
+  save(done);
+  return finding;
 };
 
 // Why this change may not go to main yet, or null.
 export const missing = (root: string, project: string, base: string, sha: string): string | null => {
-  const files = changesOf(root, base, sha);
-  if (!files.length) return null;
-  const weaker = loosened(root, base, sha);
-  const done = reviewsOf(project).find((one) => covers(root, one, files, weaker, sha));
+  const change = changeAt(root, base, sha);
+  if (!change.files.length) return null;
+  const done = reviewOf(root, project, change);
   if (!done) return 'No fresh agent has reviewed this change. Run: pnpm gesso review';
   const open = done.findings.map((finding, index) => ({ ...finding, number: index + 1 })).filter(({ blocks, answer: said }) => blocks && !said);
   if (!open.length) return null;
   return [
-    `The review has ${open.length} blocking finding(s) without an answer:`,
+    `The review of ${done.sha.slice(0, 7)} has ${open.length} blocking finding(s) without an answer:`,
     ...open.map(({ file, problem, number }) => `${number}. ${file}: ${problem}`),
     'Fix each, or say why it isn\'t a problem: pnpm gesso answer <number> "<what you did, or why not>"',
   ].join('\n');
+};
+
+// Called when a push to main is let through. GitHub can still refuse it, so isFixed looks whether main has the commit.
+export const land = (root: string, project: string, base: string, sha: string): void => {
+  const change = changeAt(root, base, sha);
+  const done = change.files.length ? reviewOf(root, project, change) : undefined;
+  if (done) save({ ...done, landed: sha });
 };

@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, beforeEach, test } from 'node:test';
 import { loosened } from '../src/change.ts';
-import { answer, missing, review } from '../src/review.ts';
+import { answer, land, missing, review } from '../src/review.ts';
 
 const world = mkdtempSync(join(tmpdir(), 'gesso-review-test-'));
 process.env.GESSO_STATE = join(world, 'state');
@@ -24,7 +24,8 @@ const commit = (files: Record<string, string>): string => {
   return git('rev-parse', 'HEAD');
 };
 const says = (...findings: object[]) => {
-  writeFileSync(join(world, 'reviewer'), `#!/bin/sh\ncat > "$1" <<'E'\n${JSON.stringify({ findings })}\nE\n`);
+  const text = JSON.stringify({ proof: 'PROOF', findings });
+  writeFileSync(join(world, 'reviewer'), `#!/bin/sh\nproof=$(git tag -l --format='%(contents:subject)' review-proof)\nsed "s/PROOF/$proof/" > "$1" <<'E'\n${text}\nE\n`);
   chmodSync(join(world, 'reviewer'), 0o755);
 };
 const finding = (blocks: boolean) => ({ file: 'a.js:1', problem: 'it deletes the wrong file', why: 'his note is gone', blocks });
@@ -32,6 +33,9 @@ const main = () => git('rev-parse', 'main');
 const base = () => git('merge-base', 'main', 'HEAD');
 const problem = () => missing(root, name, base(), git('rev-parse', 'HEAD'));
 const read = () => review(root, name, base(), git('rev-parse', 'HEAD'));
+const say = (number: number, text: string) => answer(root, name, base(), git('rev-parse', 'HEAD'), number, text);
+// What the hook and the push do together.
+const ship = () => { land(root, name, base(), git('rev-parse', 'HEAD')); git('checkout', '-q', 'main'); git('merge', '-q', '--ff-only', 'work'); git('checkout', '-q', 'work'); };
 const lines = (count: number) => Array.from({ length: count }, (_, i) => `go(${i});`).join('\n') + '\n';
 
 beforeEach(() => {
@@ -73,9 +77,9 @@ test('a blocking finding waits for an answer, another one does not', () => {
   says(finding(false), finding(true));
   read();
   assert.match(problem() ?? '', /1 blocking.*\n2\. a\.js:1/);
-  assert.throws(() => answer(name, 2, 'ok'), /Say what/);
-  assert.throws(() => answer(name, 3, 'a long enough answer'), /no finding 3/);
-  answer(name, 2, 'It only ever sees the temp folder.');
+  assert.throws(() => say(2, 'ok'), /Say what/);
+  assert.throws(() => say(3, 'a long enough answer'), /no finding 3/);
+  say(2, 'It only ever sees the temp folder.');
   assert.equal(problem(), null);
 });
 
@@ -84,7 +88,7 @@ test('a small fix after the review needs no second round, a large one does', () 
   says(finding(true));
   read();
   commit({ 'a.js': `check();\n${lines(400)}`, 'b.js': 'help();\n' });
-  answer(name, 1, 'It checks the path first now.');
+  say(1, 'It checks the path first now.');
   assert.equal(problem(), null);
   commit({ 'b.js': lines(151) });
   assert.match(problem() ?? '', /No fresh agent/);
@@ -94,7 +98,7 @@ test('a fix that silences a rule or skips a test is read again', () => {
   commit({ 'a.js': 'stop();\n' });
   says(finding(true));
   read();
-  answer(name, 1, 'Fixed in the next commit.');
+  say(1, 'Fixed in the next commit.');
   commit({ 'a.js': '// eslint-disable-next-line no-undef -- fine\nstop();\n' });
   assert.match(problem() ?? '', /No fresh agent/);
 });
@@ -113,4 +117,83 @@ test('what makes the checks weaker is listed for the reviewer', () => {
   commit({ 'gesso.json': '{ "kinds": [] }', 'b.test.js': "test.skip('later');\n", 'eslint-suppressions.json': '{ "a.js": { "eqeqeq": { "count": 2 } } }' });
   const found = loosened(root, base(), git('rev-parse', 'HEAD')).join('\n');
   for (const expected of [/gesso\.json was changed/, /a\.test\.js was deleted/, /b\.test\.js: 1 new test/, /eqeqeq went from 0 to 2/]) assert.match(found, expected);
+});
+
+// The first review of the review found the next five.
+test('after a push the review is spent: an unrelated small change is not a fix', () => {
+  commit({ 'a.js': 'stop();\n' });
+  says(finding(false));
+  read();
+  assert.equal(problem(), null);
+  ship();
+  commit({ 'pay.js': 'pay();\n' });
+  assert.match(problem() ?? '', /No fresh agent/);
+});
+
+test("another agent's review in the same project is not yours", () => {
+  commit({ 'a.js': 'stop();\n' });
+  says(finding(true));
+  read();
+  git('checkout', '-q', '-b', 'second', 'main');
+  commit({ 'other.js': 'wait();\n' });
+  assert.match(problem() ?? '', /No fresh agent/);
+  says({ ...finding(true), problem: 'it waits forever' });
+  read();
+  git('checkout', '-q', 'work');
+  say(1, 'It checks the path first now.');
+  assert.equal(problem(), null);
+  git('checkout', '-q', 'second');
+  assert.match(problem() ?? '', /it waits forever/);
+});
+
+test('a second edit to what decides the checks is read again', () => {
+  commit({ 'gesso.json': '{ "atLeast": 12 }', 'a.js': 'stop();\n' });
+  says(finding(false));
+  read();
+  commit({ 'gesso.json': '{ "atLeast": 1 }' });
+  assert.match(problem() ?? '', /No fresh agent/);
+});
+
+test('a name with an accent is a name: prose stays prose, and code is read', () => {
+  commit({ 'niño.md': 'words\n' });
+  assert.equal(problem(), null);
+  commit({ 'niño.js': 'go();\n' });
+  says();
+  read();
+  commit({ 'niño.js': 'stop();\n' });
+  assert.match(problem() ?? '', /No fresh agent/);
+});
+
+test('a fix still counts after a rebase', () => {
+  commit({ 'a.js': 'stop();\n', 'b.js': 'help();\n' });
+  says(finding(true));
+  read();
+  commit({ 'a.js': 'check(); stop();\n' });
+  say(1, 'It checks the path first now.');
+  git('checkout', '-q', 'main');
+  commit({ 'other.js': 'wait();\n' });
+  git('checkout', '-q', 'work');
+  git('rebase', '-q', 'main');
+  assert.equal(problem(), null);
+});
+
+test('a reviewer that could not read the repository is no review', () => {
+  commit({ 'a.js': 'stop();\n' });
+  writeFileSync(join(world, 'reviewer'), '#!/bin/sh\necho \'{ "proof": "", "findings": [] }\' > "$1"\n');
+  assert.throws(read, /could not read the repository/);
+  assert.match(problem() ?? '', /No fresh agent/);
+});
+
+test('a push that GitHub refuses does not use up the review', () => {
+  commit({ 'a.js': 'stop();\n', 'b.js': 'help();\n' });
+  says(finding(true));
+  read();
+  commit({ 'a.js': 'check(); stop();\n' });
+  say(1, 'It checks the path first now.');
+  land(root, name, base(), git('rev-parse', 'HEAD'));
+  git('checkout', '-q', 'main');
+  commit({ 'other.js': 'wait();\n' });
+  git('checkout', '-q', 'work');
+  git('rebase', '-q', 'main');
+  assert.equal(problem(), null);
 });
