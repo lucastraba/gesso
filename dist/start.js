@@ -121,6 +121,8 @@ export const joinProject = (root) => {
     write(module ? 'eslint.config.js' : 'eslint.config.mjs', "import { lint } from 'gesso/lint';\n\nexport default lint(import.meta.dirname);\n");
     placeHook(root);
     const settings = readPackage(root);
+    // The version that wrote the lockfile, so that every machine installs with the same one.
+    settings.packageManager ??= `pnpm@${spawnSync('pnpm', ['--version'], { cwd: root, encoding: 'utf8' }).stdout.trim()}`;
     const old = settings.scripts?.check;
     const prepare = settings.scripts?.prepare;
     settings.scripts = { ...settings.scripts, prepare: prepare ? `(git config core.hooksPath .githooks || true) && ${prepare}` : 'git config core.hooksPath .githooks || true', check: 'gesso check' };

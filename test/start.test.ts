@@ -13,7 +13,7 @@ after(() => rmSync(world, { recursive: true, force: true }));
 mkdirSync(join(world, 'bin'));
 process.env.PATH = `${join(world, 'bin')}${delimiter}${process.env.PATH}`;
 // add: does nothing, or fails. test: says that four tests passed.
-const pnpm = (add: string) => writeFileSync(join(world, 'bin/pnpm'), `#!/bin/sh\ncase "$1" in add) ${add};; -s) echo "ℹ pass 4";; esac\n`, { mode: 0o755 });
+const pnpm = (add: string) => writeFileSync(join(world, 'bin/pnpm'), `#!/bin/sh\ncase "$1" in add) ${add};; -s) echo "ℹ pass 4";; --version) echo 11.11.0;; esac\n`, { mode: 0o755 });
 
 let root = '';
 let made = 0;
@@ -55,6 +55,7 @@ test('an existing project keeps its own prepare step', () => {
   write('package.json', '{ "name": "old", "scripts": { "prepare": "make types", "check": "tsc && ./more.sh", "test": "x" } }');
   const said = joinProject(root).join('\n');
   assert.equal(JSON.parse(read('package.json')).scripts.prepare, '(git config core.hooksPath .githooks || true) && make types');
+  assert.equal(JSON.parse(read('package.json')).packageManager, 'pnpm@11.11.0');
   assert.match(said, /"pnpm check" was "tsc && \.\/more\.sh"/);
 });
 
