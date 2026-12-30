@@ -39,6 +39,16 @@ A project joins with a pinned version of this repo, a `gesso.json` that says wha
 | `steps` | anything else the full check should run; with `"quick": true` a push waits for it too |
 | `needs` | other projects this one loads code from, at `~/repos/<name>` |
 
+## A project with its own ESLint rules
+
+`join` stops when it finds an ESLint config. Seen in The Applicant and Pentimento for Obsidian (2026-12-30):
+
+- Rename it to `eslint.own.config.mjs`, join, and run it as a quick step: `eslint -c eslint.own.config.mjs --pass-on-unpruned-suppressions .` Without that flag it trips over the counts in `eslint-suppressions.json`, which aren't its own.
+- Run it from the folder it was written for. With `-c`, ESLint reads the paths in it from the current folder, and a rule for `src/shared/**` that matches nothing passes. Break one of its rules on purpose to see that it still bites.
+- `pnpm test` in an Nx workspace may run only what changed, which on `main` is nothing. Name the project's own test command in `gesso.json`.
+
+A project whose GitHub Actions or other people install it can't join while this repo is private: they can't fetch it.
+
 ## Where it runs
 
 The push hook runs the quick part on the machine that pushes. After a push to `main`, hal9000 runs all of it on a clean copy: nyx-ops, `full-check/`, which also names active projects that aren't in gesso every morning. GitHub Actions isn't used.
