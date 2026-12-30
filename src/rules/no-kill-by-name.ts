@@ -1,4 +1,4 @@
-// pkill and killall match by name. On 2026-12-12 one such pattern matched the live k-twitch hub and took it down.
+// pkill and killall match by name. On 2026-12-12 one such pattern matched a live server and took it down.
 import type { Rule } from 'eslint';
 
 const RUNNERS = new Set(['exec', 'execSync', 'execFile', 'execFileSync', 'spawn', 'spawnSync']);

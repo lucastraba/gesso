@@ -62,7 +62,7 @@ export const brief = (base: string, sha: string, weaker: string[]): string => [
 
 type Answer = { reviewer: string; findings: Finding[] };
 
-// A sandbox that can't start a command still lets a model answer "no findings" (Codex on nyx, 2026-12-30), so the word
+// A sandbox that can't start a command still lets a model answer "no findings" (Codex on Linux, 2026-12-30), so the word
 // it could only have read from the repository has to come back.
 const parse = (text: string, proof: string): Finding[] => {
   const { findings, proof: said } = JSON.parse(text) as { findings?: unknown; proof?: unknown };
@@ -71,7 +71,7 @@ const parse = (text: string, proof: string): Finding[] => {
   return findings as Finding[];
 };
 
-// Agents' shells often lack the folder a model's command is in: on nyx, codex sits with Homebrew.
+// Agents' shells often lack the folder a model's command is in: on my server, codex sits with Homebrew.
 const PLACES = [join(homedir(), '.local/bin'), '/home/linuxbrew/.linuxbrew/bin', '/opt/homebrew/bin', '/usr/local/bin'];
 const find = (program: string): string | null =>
   [...(process.env.PATH ?? '').split(delimiter), ...PLACES].map((place) => join(place, program)).find((path) => existsSync(path)) ?? null;
@@ -106,7 +106,7 @@ const claude: Reviewer = {
   },
 };
 
-// Both leave the machine's own settings out: nyx's Codex pointed at a model that had been retired, and Claude's settings
+// Both leave the machine's own settings out: one machine's Codex pointed at a model that had been retired, and Claude's settings
 // allow more than reading. The other company's model first, because its blind spots differ from the author's. Codex marks the shells it opens.
 const reviewers = (): Reviewer[] => {
   const custom = process.env.GESSO_REVIEWER;

@@ -1,6 +1,6 @@
 # gesso
 
-One set of checks for all of Lucas's projects, so that a mistake caught in one is caught in every other, and a new project starts with all of it. Named after the ground a canvas gets before any paint. Agreed with Lucas on 2026-12-30.
+One set of checks for all of my projects, so that a mistake caught in one is caught in every other, and a new project starts with all of it. Named after the ground a canvas gets before any paint. It is made for how I work with coding agents: use what helps you, but expect it to change without notice.
 
 A project joins with a pinned version of this repo, a `gesso.json` that says what it is, a two-line `eslint.config.js` and the push hook. Projects differ by kind (`node`, `vue`, `python`) and by what they run. There are no levels: a small project gets the same rules as a big one.
 
@@ -19,7 +19,7 @@ A project joins with a pinned version of this repo, a `gesso.json` that says wha
 ## What it holds to
 
 - **The count of old mistakes only goes down.** What a project already breaks when a rule arrives is recorded per file in `eslint-suppressions.json`. A push that raises a count is stopped. Only a new gesso version may record violations of a rule the project didn't have.
-- **A test run has to say how many tests passed.** `gesso.json` names the fewest it accepts. An exit code of 0 isn't enough: k-twitch's full check left out 336 Python tests and passed, and `pnpm test` in Stone ran none of its 420.
+- **A test run has to say how many tests passed.** `gesso.json` names the fewest it accepts. An exit code of 0 isn't enough: one project's full check left out 336 Python tests and passed, and `pnpm test` in another ran none of its 420.
 - **The push check looks at the commit, not the working folder** (`src/push.ts`), because several agents share the checkouts.
 - **Code is reviewed before it reaches `main`** (`src/review.ts`), by an agent that didn't write it: Codex, or Claude when Codex wrote it or can't answer. The push waits until every blocking finding has an answer. The reviewer has to bring back a word it can only read from the commits, because a sandbox that can't run anything otherwise passes for "no findings". There is one round: a fix of up to 150 lines doesn't start another, unless it silences a rule, skips a test or changes what is checked. Prose needs no review, and neither does a branch. If nobody can review, `GESSO_NO_REVIEW="why" git push` goes through and the reason is kept.
 - **New code is TypeScript.** A new `.js` file is stopped, unless its first lines say what can only load JavaScript: `// gesso: js -- why`. Files that were JavaScript already stay until somebody converts them.
@@ -41,17 +41,15 @@ A project joins with a pinned version of this repo, a `gesso.json` that says wha
 
 ## A project with its own ESLint rules
 
-`join` stops when it finds an ESLint config. Seen in The Applicant and Pentimento for Obsidian (2026-12-30):
+`join` stops when it finds an ESLint config. Learned from the first two that had one:
 
 - Rename it to `eslint.own.config.mjs`, join, and run it as a quick step: `eslint -c eslint.own.config.mjs --pass-on-unpruned-suppressions .` Without that flag it trips over the counts in `eslint-suppressions.json`, which aren't its own.
 - Run it from the folder it was written for. With `-c`, ESLint reads the paths in it from the current folder, and a rule for `src/shared/**` that matches nothing passes. Break one of its rules on purpose to see that it still bites.
 - `pnpm test` in an Nx workspace may run only what changed, which on `main` is nothing. Name the project's own test command in `gesso.json`.
 
-A project whose GitHub Actions or other people install it can't join while this repo is private: they can't fetch it.
-
 ## Where it runs
 
-The push hook runs the quick part on the machine that pushes. After a push to `main`, hal9000 runs all of it on a clean copy: nyx-ops, `full-check/`, which also names active projects that aren't in gesso every morning. GitHub Actions isn't used.
+The push hook runs the quick part on the machine that pushes. After a push to `main`, another machine runs all of it on a clean copy (a private script). gesso itself doesn't use GitHub Actions.
 
 ## Adding a rule
 
@@ -60,5 +58,3 @@ A mistake made twice, in any project, becomes a rule here. It goes in `src/rules
 ## Releasing
 
 `pnpm build`, commit `dist/` with the source (projects run `dist/`, because Node refuses TypeScript inside `node_modules`), raise `version`, push `main`, and only when that went through tag `v<version>` and push the tag. The hook doesn't look at tags. Projects stay on their pinned version until each one's own check passes on the new one.
-
-The Mac has no GitHub login for private packages (seen 2026-12-30), so projects can't be installed there yet. nyx and hal9000 can.

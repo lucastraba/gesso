@@ -1,5 +1,5 @@
-// How many tests really passed, read from what the runner printed. An exit code of 0 is no proof: k-twitch's full check left
-// out 336 Python tests and said it passed, and Stone's `pnpm test` ran none of its 420 for nine days.
+// How many tests really passed, read from what the runner printed. An exit code of 0 is no proof: one project's full check left
+// out 336 Python tests and said it passed, and another's `pnpm test` ran none of its 420 for nine days.
 const sum = (output, pattern) => {
     const found = [...output.matchAll(pattern)];
     return found.length ? found.reduce((total, match) => total + Number(match[1]), 0) : null;

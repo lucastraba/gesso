@@ -52,7 +52,7 @@ export const brief = (base, sha, weaker) => [
         ? `This change makes the checks weaker in these ways. Judge each one: is it needed, and does its written reason hold? One that only makes a failing check pass blocks.\n${weaker.map((line) => `- ${line}`).join('\n')}`
         : '',
 ].filter(Boolean).join('\n\n');
-// A sandbox that can't start a command still lets a model answer "no findings" (Codex on nyx, 2026-12-30), so the word
+// A sandbox that can't start a command still lets a model answer "no findings" (Codex on Linux, 2026-12-30), so the word
 // it could only have read from the repository has to come back.
 const parse = (text, proof) => {
     const { findings, proof: said } = JSON.parse(text);
@@ -62,7 +62,7 @@ const parse = (text, proof) => {
         throw new Error('the reviewer could not read the repository');
     return findings;
 };
-// Agents' shells often lack the folder a model's command is in: on nyx, codex sits with Homebrew.
+// Agents' shells often lack the folder a model's command is in: on my server, codex sits with Homebrew.
 const PLACES = [join(homedir(), '.local/bin'), '/home/linuxbrew/.linuxbrew/bin', '/opt/homebrew/bin', '/usr/local/bin'];
 const find = (program) => [...(process.env.PATH ?? '').split(delimiter), ...PLACES].map((place) => join(place, program)).find((path) => existsSync(path)) ?? null;
 const start = (program, args, { repo, text }) => {
@@ -92,7 +92,7 @@ const claude = {
         return parse(JSON.stringify(found), room.proof);
     },
 };
-// Both leave the machine's own settings out: nyx's Codex pointed at a model that had been retired, and Claude's settings
+// Both leave the machine's own settings out: one machine's Codex pointed at a model that had been retired, and Claude's settings
 // allow more than reading. The other company's model first, because its blind spots differ from the author's. Codex marks the shells it opens.
 const reviewers = () => {
     const custom = process.env.GESSO_REVIEWER;

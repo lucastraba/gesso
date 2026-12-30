@@ -1,4 +1,4 @@
-// A server that listens on every address. nyx has a public IP, so there that means the whole internet.
+// A server that listens on every address. On a machine with a public IP that means the whole internet.
 // The quiet form is the common one: listen(port) with no address listens everywhere too.
 import type { Rule } from 'eslint';
 

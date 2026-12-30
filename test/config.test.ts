@@ -7,14 +7,14 @@ test('a small file is enough, and the rest is empty', () => {
 });
 
 test('the projects it needs are kept', () => {
-  assert.deepEqual(parseConfig('{ "kinds": ["node"], "needs": ["nyx-ops", "nyx-board"] }').needs, ['nyx-ops', 'nyx-board']);
+  assert.deepEqual(parseConfig('{ "kinds": ["node"], "needs": ["tools", "board"] }').needs, ['tools', 'board']);
 });
 
 test('a typo is refused, not ignored', () => {
   assert.throws(() => parseConfig('{ "kinds": ["node"], "test": [] }'), /unknown test/);
   assert.throws(() => parseConfig('{ "kinds": ["node"], "lint": { "ignores": [] } }'), /unknown lint\.ignores/);
   assert.throws(() => parseConfig('{ "kinds": ["game"] }'), /kinds must be/);
-  assert.throws(() => parseConfig('{ "kinds": ["node"], "needs": "nyx-ops" }'), /needs must be a list/);
+  assert.throws(() => parseConfig('{ "kinds": ["node"], "needs": "tools" }'), /needs must be a list/);
 });
 
 test('tests without a count are refused', () => {
