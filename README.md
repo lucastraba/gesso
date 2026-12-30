@@ -8,9 +8,9 @@ A project joins with a pinned version of this repo, a `gesso.json` that says wha
 
 | | |
 |---|---|
-| `node ~/repos/gesso/dist/cli.js join` | brings the current folder in: an empty one (after `git init`) gets a strict TypeScript start with one test, an existing project gets the checks with its test count measured |
+| `pnpm dlx github:lucastraba/gesso join` | brings the current folder in: an empty one (after `git init`) gets a strict TypeScript start with one test, an existing project gets the checks with its test count measured |
 | `pnpm gesso check` | everything: lint, types, the project's own steps, and the tests, counted |
-| `pnpm gesso check --quick` | lint and types, which is what a push waits for |
+| `pnpm gesso check --quick` | lint, types and the quick steps, which is what a push waits for |
 | `pnpm gesso fix` | what the linter can fix by itself, and the current push hook |
 | `pnpm gesso baseline` | after moving to a new version: count what its new rules find here |
 | `pnpm gesso review` | a fresh agent reads what isn't on `main` yet |
@@ -41,7 +41,7 @@ A project joins with a pinned version of this repo, a `gesso.json` that says wha
 
 ## Where it runs
 
-The push hook runs the quick part on the machine that pushes. After a push to `main`, hal9000 runs all of it on a clean copy: nyx-ops, `full-check/`. GitHub Actions isn't used.
+The push hook runs the quick part on the machine that pushes. After a push to `main`, hal9000 runs all of it on a clean copy: nyx-ops, `full-check/`, which also names active projects that aren't in gesso every morning. GitHub Actions isn't used.
 
 ## Adding a rule
 
