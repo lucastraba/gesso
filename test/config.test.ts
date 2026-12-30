@@ -19,4 +19,5 @@ test('a typo is refused, not ignored', () => {
 
 test('tests without a count are refused', () => {
   assert.throws(() => parseConfig('{ "kinds": ["node"], "tests": [{ "name": "tests", "run": "x" }] }'), /atLeast/);
+  assert.throws(() => parseConfig('{ "kinds": ["node"], "tests": [{ "name": "tests", "run": "x", "atLeast": 1, "quick": true }] }'), /under steps/);
 });

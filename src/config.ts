@@ -49,6 +49,7 @@ export const parseConfig = (text: string): Config => {
   const odd = Object.keys(lint).filter((key) => !['ignore', 'typed', 'pages'].includes(key));
   if (odd.length) throw new Error(`gesso.json: unknown lint.${odd.join(', lint.')}`);
   const tests = steps(raw.tests, 'tests').map((step) => {
+    if (step.quick !== undefined) throw new Error('gesso.json: a push never waits for tests, so quick belongs under steps');
     if (!Number.isInteger(step.atLeast) || (step.atLeast as number) < 1) throw new Error(`gesso.json: tests "${step.name}" needs atLeast, the fewest tests that must pass`);
     return step as TestStep;
   });
