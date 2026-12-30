@@ -108,12 +108,16 @@ test('the hook only runs the gesso that the commit asks for', () => {
   assert.match(push().stderr, /pnpm install/);
 });
 
-test('a tsconfig that only refers to others is followed, because by itself it checks nothing', () => {
+test('a tsconfig that refers to others is followed, and read the way TypeScript reads it', () => {
   assert.deepEqual(typesOf(root, ['node']), []);
+  mkdirSync(join(root, 'src'));
+  write('src/App.vue', '<template><p /></template>\n');
   write('tsconfig.json', '{ "include": ["src"] }');
-  assert.deepEqual(typesOf(root, ['node']), ['tsc --noEmit -p .']);
-  write('tsconfig.json', '{\n  "files": [],\n  "references": [{ "path": "./tsconfig.app.json" }, { "path": "./tsconfig.node.json" }]\n}\n');
-  assert.deepEqual(typesOf(root, ['vue']), ['vue-tsc --noEmit -p tsconfig.app.json', 'vue-tsc --noEmit -p tsconfig.node.json']);
-  write('tsconfig.json', '{ "files": [], "include": ["src"], "references": [{ "path": "./my lib" }] }');
-  assert.deepEqual(typesOf(root, ['node']), ['tsc --noEmit -p .', 'tsc --noEmit -p "my lib"']);
+  assert.deepEqual(typesOf(root, ['vue']), ['vue-tsc --noEmit -p .']);
+  write('src/a.ts', 'export {};\n');
+  write('tsconfig.json', '{\n  "files": [],\n  "references": [\n    // { "path": "./gone" },\n    { "path": "./tsconfig.app.json" },\n    { "path": "./web(it\'s old)" }\n  ]\n}\n');
+  assert.deepEqual(typesOf(root, ['node']), ['tsc --noEmit -p tsconfig.app.json', String.raw`tsc --noEmit -p 'web(it'\''s old)'`]);
+  write('base.json', '{ "include": ["src"] }');
+  write('tsconfig.json', '{ "extends": "./base.json", "files": [], "references": [{ "path": "./lib" }] }');
+  assert.deepEqual(typesOf(root, ['node']), ['tsc --noEmit -p .', 'tsc --noEmit -p lib']);
 });

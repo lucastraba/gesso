@@ -18,6 +18,8 @@ const broken = (code: string, file = 'a.py'): string[] => {
   const [program = '', ...args] = ruffArgs(config, '--output-format', 'concise');
   const run = spawnSync(program, args, { cwd: root, encoding: 'utf8' });
   rmSync(join(root, file));
+  const { status } = run;
+  assert.ok(status === 0 || (status === 1 && run.stdout), run.stderr); // 2: ruff itself failed
   return [...run.stdout.matchAll(/: ([A-Z]+\d+) /g)].map(([, rule = '']) => rule);
 };
 

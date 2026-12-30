@@ -2,7 +2,8 @@
 // the checks as they are, with what it already breaks counted.
 import { spawnSync } from 'node:child_process';
 import { chmodSync, copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
-import { basename, join } from 'node:path';
+import { basename, join, relative } from 'node:path';
+import ts from 'typescript';
 import { countPassed } from "./count.js";
 import { git } from "./git.js";
 const own = join(import.meta.dirname, '..');
@@ -32,15 +33,21 @@ const kindsOf = (root, files) => {
         kinds.push('python');
     return kinds;
 };
+const shellWord = (text) => (/^[\w@%+=:,./-]+$/.test(text) ? text : `'${text.replaceAll("'", String.raw `'\''`)}'`);
 // `tsc -p .` doesn't look at the projects a tsconfig refers to, and calls it a pass when there is nothing else in it.
+// TypeScript reads the file itself, so comments and what it extends count as they do in a real check.
 export const typesOf = (root, kinds) => {
     const file = join(root, 'tsconfig.json');
     if (!existsSync(file))
         return [];
-    const text = readFileSync(file, 'utf8');
-    const others = [...text.matchAll(/"path"\s*:\s*"([^"]+)"/g)].map(([, path = '']) => path.replace(/^\.\//, ''));
-    const isEmpty = /"files"\s*:\s*\[\s*\]/.test(text) && !/"include"\s*:/.test(text);
-    return [...(isEmpty ? [] : ['.']), ...others].map((path) => `${kinds.includes('vue') ? 'vue-tsc' : 'tsc'} --noEmit -p ${/\s/.test(path) ? `"${path}"` : path}`);
+    const vueFiles = [{ extension: '.vue', isMixedContent: true, scriptKind: ts.ScriptKind.Deferred }];
+    const parsed = ts.getParsedCommandLineOfConfigFile(file, {}, {
+        ...ts.sys,
+        onUnRecoverableConfigFileDiagnostic: ({ messageText }) => { throw new Error(`tsconfig.json: ${ts.flattenDiagnosticMessageText(messageText, '\n')}`); },
+    }, undefined, undefined, vueFiles);
+    const others = (parsed?.projectReferences ?? []).map(({ path }) => relative(root, path));
+    const paths = [...(parsed?.fileNames.length || !others.length ? ['.'] : []), ...others];
+    return paths.map((path) => `${kinds.includes('vue') ? 'vue-tsc' : 'tsc'} --noEmit -p ${shellWord(path)}`);
 };
 // What the project's own test command does today is what it may not fall below.
 const testsOf = (root) => {
