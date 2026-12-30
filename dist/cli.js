@@ -2,13 +2,16 @@
 // gesso check [--quick]   everything, or only what a push waits for
 // gesso fix               what the linter can fix by itself, and shrink the baseline to what is left
 // gesso baseline          count what a new gesso version finds here, so that it can only go down
+// gesso review            a fresh agent reads what isn't on main yet; the push to main waits for it
+// gesso answer <n> "…"    what was done about finding n, or why it isn't a problem
 // gesso push              the pre-push hook (.githooks/pre-push)
 import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { check, lintArgs, summary } from "./check.js";
 import { hasConfig } from "./config.js";
 import { git } from "./git.js";
-import { checkPush, parsePushes } from "./push.js";
+import { baseOf, checkPush, parsePushes, projectOf } from "./push.js";
+import { answer, describe, review } from "./review.js";
 const [command, ...options] = process.argv.slice(2);
 const root = git(process.cwd(), 'rev-parse', '--show-toplevel');
 const eslint = (...extra) => {
@@ -34,11 +37,25 @@ const main = async () => {
         console.log(summary(outcomes));
         return outcomes.every((outcome) => outcome.ok) ? 0 : 1;
     }
+    if (command === 'review') {
+        const sha = git(root, 'rev-parse', 'HEAD');
+        const base = baseOf(root, sha);
+        if (git(root, 'status', '--porcelain', '--untracked-files=no'))
+            console.log('Uncommitted changes are not part of this review.');
+        const done = base === null || base === sha ? null : review(root, projectOf(root), base, sha);
+        console.log(done ? describe(done) : 'Nothing to review: no code here that main doesn\'t have.');
+        return 0;
+    }
+    if (command === 'answer') {
+        const finding = answer(projectOf(root), Number(options[0]), options.slice(1).join(' '));
+        console.log(`Answered: ${finding.file}: ${finding.problem}`);
+        return 0;
+    }
     if (command === 'fix')
         return eslint('--fix', '--prune-suppressions');
     if (command === 'baseline')
         return eslint('--suppress-all');
-    console.error('Use: gesso check [--quick] | fix | baseline | push');
+    console.error('Use: gesso check [--quick] | fix | baseline | review | answer <number> "<text>" | push');
     return 1;
 };
 process.exitCode = await main();

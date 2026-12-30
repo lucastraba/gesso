@@ -25,7 +25,8 @@ const commit = (files: Record<string, string>): string => {
   git('commit', '-qm', 'change');
   return git('rev-parse', 'HEAD');
 };
-const push = (sha: string) => checkPush(root, root, { sha, ref: 'refs/heads/main' });
+// To a branch: what main asks for on top is in review.test.ts.
+const push = (sha: string) => checkPush(root, root, { sha, ref: 'refs/heads/work' });
 const project = (pin: string) => ({
   'gesso.json': '{ "kinds": ["node"] }',
   'eslint.config.js': `import { lint } from '${sources}/lint.ts';\nexport default lint(import.meta.dirname);\n`,

@@ -2,11 +2,13 @@
 // half-done edit can't fail your push and your own uncommitted fix can't hide a broken commit.
 import { spawnSync } from 'node:child_process';
 import { appendFileSync, existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync } from 'node:fs';
-import { homedir, hostname, tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { hostname, tmpdir } from 'node:os';
+import { basename, dirname, join } from 'node:path';
 import { growth, parseBaseline } from './baseline.ts';
 import { check, summary, type Outcome } from './check.ts';
 import { fileAt, git } from './git.ts';
+import { missing } from './review.ts';
+import { stateDir } from './state.ts';
 
 export type Push = { sha: string; ref: string };
 
@@ -24,6 +26,20 @@ export const baseOf = (root: string, sha: string): string | null => {
     if (spawnSync('git', ['rev-parse', '--verify', '-q', branch], { cwd: root }).status === 0) return git(root, 'merge-base', branch, sha);
   }
   return null;
+};
+
+// The name on GitHub, so that every clone and worktree of a project shares its reviews.
+export const projectOf = (root: string): string => {
+  const remote = spawnSync('git', ['remote', 'get-url', 'origin'], { cwd: root, encoding: 'utf8' }).stdout.trim();
+  return basename(remote || root).replace(/\.git$/, '');
+};
+
+// Only main needs a review: a branch is still being worked on. With no review possible (every model is out of quota, say)
+// GESSO_NO_REVIEW="why" lets a push through, and the reason is kept.
+const checkReview = (root: string, { sha, ref }: Push, base: string | null): Outcome[] => {
+  if (base === null || !/^refs\/heads\/(main|master)$/.test(ref)) return [];
+  const problem = process.env.GESSO_NO_REVIEW ? null : missing(root, projectOf(root), base, sha);
+  return [{ name: process.env.GESSO_NO_REVIEW ? 'review left out' : 'review', ok: problem === null, seconds: 0, output: problem ?? '' }];
 };
 
 // The gesso a commit uses. In gesso itself, its own version.
@@ -59,7 +75,7 @@ const copyCommit = (root: string, packages: string, sha: string): string => {
 };
 
 const record = (entry: object): void => {
-  const log = join(process.env.GESSO_STATE ?? join(homedir(), '.local/state/gesso'), 'push.jsonl');
+  const log = join(stateDir(), 'push.jsonl');
   mkdirSync(dirname(log), { recursive: true });
   appendFileSync(log, `${JSON.stringify({ at: new Date().toISOString(), host: hostname(), ...entry })}\n`);
 };
@@ -67,21 +83,23 @@ const record = (entry: object): void => {
 export type Verdict = { ok: boolean; text: string };
 
 export const checkPush = async (root: string, packages: string, { sha, ref }: Push): Promise<Verdict> => {
-  const project = git(root, 'rev-parse', '--path-format=absolute', '--git-common-dir').split('/').at(-2);
+  const project = projectOf(root);
   if (!fileAt(root, sha, 'gesso.json')) {
     record({ project, sha, ref, checked: false });
     return { ok: true, text: `Push check: NOTHING was checked, ${sha.slice(0, 7)} is from before this project had gesso.json.` };
   }
   const started = Date.now();
+  const base = baseOf(root, sha);
   const copy = copyCommit(root, packages, sha);
   let outcomes: Outcome[];
   try {
-    outcomes = [checkBaseline(root, baseOf(root, sha), sha), ...await check(copy, true)];
+    outcomes = [checkBaseline(root, base, sha), ...await check(copy, true), ...checkReview(root, { sha, ref }, base)];
   } finally {
     rmSync(copy, { recursive: true, force: true });
   }
   const ok = outcomes.every((outcome) => outcome.ok);
-  record({ project, sha, ref, checked: true, ok, seconds: (Date.now() - started) / 1000, ran: outcomes.map((outcome) => ({ name: outcome.name, ok: outcome.ok })) });
+  const noReview = process.env.GESSO_NO_REVIEW;
+  record({ project, sha, tree: git(root, 'rev-parse', `${sha}^{tree}`), ref, checked: true, ok, ...(noReview ? { noReview } : {}), seconds: (Date.now() - started) / 1000, ran: outcomes.map((outcome) => ({ name: outcome.name, ok: outcome.ok })) });
   const end = ok ? '' : '\nNot pushed. Fix the lines above (`pnpm gesso fix` does what can be done by itself), commit, push again.';
   return { ok, text: `${summary(outcomes)}${end}` };
 };

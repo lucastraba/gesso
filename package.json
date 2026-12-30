@@ -1,6 +1,6 @@
 {
   "name": "gesso",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "private": true,
   "description": "One set of checks for all of Lucas's projects.",
   "type": "module",
@@ -21,7 +21,8 @@
   "scripts": {
     "build": "tsc -p .",
     "check": "node src/cli.ts check",
-    "fix": "node src/cli.ts fix"
+    "fix": "node src/cli.ts fix",
+    "gesso": "node src/cli.ts"
   },
   "dependencies": {
     "@eslint-community/eslint-plugin-eslint-comments": "^4.8.1",

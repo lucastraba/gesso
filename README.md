@@ -12,12 +12,15 @@ A project joins with a pinned version of this repo, a `gesso.json` that says wha
 | `pnpm gesso check --quick` | lint and types, which is what a push waits for |
 | `pnpm gesso fix` | what the linter can fix by itself |
 | `pnpm gesso baseline` | after moving to a new version: count what its new rules find here |
+| `pnpm gesso review` | a fresh agent reads what isn't on `main` yet |
+| `pnpm gesso answer 2 "…"` | what was done about finding 2, or why it isn't a problem |
 
 ## What it holds to
 
 - **The count of old mistakes only goes down.** What a project already breaks when a rule arrives is recorded per file in `eslint-suppressions.json`. A push that raises a count is stopped. Only a new gesso version may record violations of a rule the project didn't have.
 - **A test run has to say how many tests passed.** `gesso.json` names the fewest it accepts. An exit code of 0 isn't enough: k-twitch's full check left out 336 Python tests and passed, and `pnpm test` in Stone ran none of its 420.
 - **The push check looks at the commit, not the working folder** (`src/push.ts`), because several agents share the checkouts.
+- **Code is reviewed before it reaches `main`** (`src/review.ts`), by an agent that didn't write it: Codex, or Claude when Codex wrote it or can't answer. The push waits until every blocking finding has an answer. There is one round: a fix of up to 150 lines doesn't start another, unless it silences a rule or skips a test. Prose needs no review, and neither does a branch. If nobody can review, `GESSO_NO_REVIEW="why" git push` goes through and the reason is kept.
 - **An exception needs a written reason**, on the line itself: `// eslint-disable-next-line <rule> -- why`.
 - **Every rule is an error or it is off.** Nobody reads warnings.
 
