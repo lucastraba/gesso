@@ -60,4 +60,10 @@ const main = async () => {
     console.error('Use: gesso check [--quick] | fix | baseline | review | answer <number> "<text>" | push');
     return 1;
 };
-process.exitCode = await main();
+try {
+    process.exitCode = await main();
+}
+catch (error) {
+    console.error(error instanceof Error ? error.message : error);
+    process.exitCode = 1;
+}
