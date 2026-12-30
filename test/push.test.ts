@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, beforeEach, test } from 'node:test';
 import { checkPush, parsePushes } from '../src/push.ts';
+import { review } from '../src/review.ts';
 
 const world = mkdtempSync(join(tmpdir(), 'gesso-test-'));
 process.env.GESSO_STATE = join(world, 'state');
@@ -106,4 +107,18 @@ test('without a possible review a push goes through when it says why', async () 
   } finally {
     delete process.env.GESSO_NO_REVIEW;
   }
+});
+
+test('another clone already pushed the reviewed work, and this one has not fetched: the review is used up', async () => {
+  const reviewer = join(world, 'reviewer');
+  const base = git('rev-parse', 'HEAD');
+  const sha = commit({ 'a.js': `${CLEAN}export const more = 1;\n` });
+  const found = '{ "proof": "PROOF", "findings": [{ "file": "a.js:1", "problem": "p", "why": "w", "blocks": false }] }';
+  writeFileSync(reviewer, `#!/bin/sh\nproof=$(git tag -l --format='%(contents:subject)' review-proof)\necho '${found}' | sed "s/PROOF/$proof/" > "$1"\n`, { mode: 0o755 });
+  process.env.GESSO_REVIEWER = reviewer;
+  review(root, `project-${made}`, base, sha);
+  const next = commit({ 'b.js': 'export const other = 1;\n' });
+  assert.equal((await pushMain(next)).ok, true);
+  const verdict = await checkPush(root, root, { sha: next, ref: 'refs/heads/main', remote: sha });
+  assert.match(verdict.text, /No fresh agent/);
 });

@@ -13,7 +13,7 @@ const BASELINE = 'eslint-suppressions.json';
 // Git sends one line per ref: <local ref> <local sha> <remote ref> <remote sha>. A deleted branch has only zeros.
 export const parsePushes = (stdin) => stdin.split('\n').filter(Boolean)
     .map((line) => line.split(' '))
-    .map(([, sha = '', ref = '']) => ({ sha, ref }))
+    .map(([, sha = '', ref = '', remote = '']) => ({ sha, ref, remote }))
     .filter(({ sha, ref }) => !/^0+$/.test(sha) && !ref.startsWith('refs/tags/'));
 // Where this work left the shared branch, or null before the first push.
 export const baseOf = (root, sha) => {
@@ -29,6 +29,10 @@ export const projectOf = (root) => {
     return basename(remote || root).replace(/\.git$/, '');
 };
 const isMain = (ref) => /^refs\/heads\/(main|master)$/.test(ref);
+const pushBase = (root, { sha, ref, remote }) => {
+    const known = remote && isMain(ref) && spawnSync('git', ['cat-file', '-e', `${remote}^{commit}`], { cwd: root }).status === 0;
+    return known ? git(root, 'merge-base', remote, sha) : baseOf(root, sha);
+};
 // Only main needs a review: a branch is still being worked on. With no review possible (every model is out of quota, say)
 // GESSO_NO_REVIEW="why" lets a push through, and the reason is kept.
 const checkReview = (root, { sha, ref }, base) => {
@@ -70,9 +74,10 @@ const record = (entry) => {
     mkdirSync(dirname(log), { recursive: true });
     appendFileSync(log, `${JSON.stringify({ at: new Date().toISOString(), host: hostname(), noReview: process.env.GESSO_NO_REVIEW, ...entry })}\n`);
 };
-export const checkPush = async (root, packages, { sha, ref }) => {
+export const checkPush = async (root, packages, push) => {
+    const { sha, ref } = push;
     const project = projectOf(root);
-    const base = baseOf(root, sha);
+    const base = pushBase(root, push);
     if (!fileAt(root, sha, 'gesso.json')) {
         const left = base !== null && fileAt(root, base, 'gesso.json') !== null;
         const reviewed = left ? checkReview(root, { sha, ref }, base) : [];

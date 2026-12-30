@@ -178,20 +178,22 @@ const differs = (done: Review, { files }: Change): FileChange[] => {
   return [...files.filter(({ file, hash }) => read.get(file) !== hash), ...done.files.filter(({ file }) => !now.has(file))];
 };
 
-// Whether this is the reviewed work, as it was or plus a small fix for what the review found. The reviewed commit has to be
-// among the ones that aren't on main yet, so neither other work nor what comes after the push can borrow the review.
-const speaksFor = (root: string, done: Review, change: Change): boolean => {
-  const { base, sha, weaker } = change;
-  if (!commitsIn(root, `${base}..${sha}`).includes(done.commit)) return false;
-  if (!differs(done, change).length) return true;
-  if (!done.findings.length || weaker.some((line) => !done.loosened.includes(line))) return false;
+// Whether the review still holds: nothing changed since, or only a small fix for what it found.
+const holds = (root: string, done: Review, change: Change): boolean => {
+  const changed = differs(done, change);
+  if (!changed.length) return true;
+  if (!done.findings.length || change.weaker.some((line) => !done.loosened.includes(line))) return false;
   const read = new Set(done.files.map(({ file }) => file));
-  return differs(done, change).reduce((sum, { file, lines }) => sum + (read.has(file) ? sinceReview(root, done.sha, sha, file) ?? lines : lines), 0) <= FIX_LINES;
+  return changed.reduce((sum, { file, lines }) => sum + (read.has(file) ? sinceReview(root, done.sha, change.sha, file) ?? lines : lines), 0) <= FIX_LINES;
 };
 
-// The newest review that speaks for a change.
-const reviewOf = (root: string, project: string, change: Change): Review | undefined =>
-  reviewsOf(project).find((done) => speaksFor(root, done, change));
+// The newest review of this work. The commit it read has to be among the ones that aren't on main yet, so neither other
+// work nor what comes after the push can borrow it.
+const reviewOf = (root: string, project: string, change: Change): Review | undefined => {
+  const waiting = new Set(commitsIn(root, `${change.base}..${change.sha}`));
+  const newest = reviewsOf(project).find(({ commit }) => waiting.has(commit));
+  return newest && holds(root, newest, change) ? newest : undefined;
+};
 
 export const answer = (root: string, project: string, base: string, sha: string, number: number, text: string): Finding => {
   const done = reviewOf(root, project, changeAt(root, base, sha));

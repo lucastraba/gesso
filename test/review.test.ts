@@ -250,3 +250,14 @@ test('a built file counts when its source did not change', () => {
   commit({ 'dist/a.js': 'stop();\n' });
   assert.match(problem() ?? '', /No fresh agent/);
 });
+
+test('a second review replaces the first: what it found nothing in is not fixed any further', () => {
+  commit({ 'a.js': 'stop();\n' });
+  says(finding(false));
+  read();
+  commit({ 'a.js': 'check(); stop();\n' });
+  says();
+  read();
+  commit({ 'b.js': 'more();\n' });
+  assert.match(problem() ?? '', /No fresh agent/);
+});

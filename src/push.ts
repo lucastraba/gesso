@@ -10,14 +10,15 @@ import { fileAt, git } from './git.ts';
 import { missing } from './review.ts';
 import { stateDir } from './state.ts';
 
-export type Push = { sha: string; ref: string };
+// remote: what the branch is on GitHub right now, which this clone may not have fetched.
+export type Push = { sha: string; ref: string; remote?: string };
 
 const BASELINE = 'eslint-suppressions.json';
 
 // Git sends one line per ref: <local ref> <local sha> <remote ref> <remote sha>. A deleted branch has only zeros.
 export const parsePushes = (stdin: string): Push[] => stdin.split('\n').filter(Boolean)
   .map((line) => line.split(' '))
-  .map(([, sha = '', ref = '']) => ({ sha, ref }))
+  .map(([, sha = '', ref = '', remote = '']) => ({ sha, ref, remote }))
   .filter(({ sha, ref }) => !/^0+$/.test(sha) && !ref.startsWith('refs/tags/'));
 
 // Where this work left the shared branch, or null before the first push.
@@ -35,6 +36,11 @@ export const projectOf = (root: string): string => {
 };
 
 const isMain = (ref: string): boolean => /^refs\/heads\/(main|master)$/.test(ref);
+
+const pushBase = (root: string, { sha, ref, remote }: Push): string | null => {
+  const known = remote && isMain(ref) && spawnSync('git', ['cat-file', '-e', `${remote}^{commit}`], { cwd: root }).status === 0;
+  return known ? git(root, 'merge-base', remote, sha) : baseOf(root, sha);
+};
 
 // Only main needs a review: a branch is still being worked on. With no review possible (every model is out of quota, say)
 // GESSO_NO_REVIEW="why" lets a push through, and the reason is kept.
@@ -84,9 +90,10 @@ const record = (entry: object): void => {
 
 export type Verdict = { ok: boolean; text: string };
 
-export const checkPush = async (root: string, packages: string, { sha, ref }: Push): Promise<Verdict> => {
+export const checkPush = async (root: string, packages: string, push: Push): Promise<Verdict> => {
+  const { sha, ref } = push;
   const project = projectOf(root);
-  const base = baseOf(root, sha);
+  const base = pushBase(root, push);
   if (!fileAt(root, sha, 'gesso.json')) {
     const left = base !== null && fileAt(root, base, 'gesso.json') !== null;
     const reviewed = left ? checkReview(root, { sha, ref }, base) : [];
