@@ -58,3 +58,5 @@ A mistake made twice, in any project, becomes a rule here. It goes in `src/rules
 ## Releasing
 
 `pnpm build`, commit `dist/` with the source (projects run `dist/`, because Node refuses TypeScript inside `node_modules`), raise `version`, push `main`, and only when that went through tag `v<version>` and push the tag. The hook doesn't look at tags. Projects stay on their pinned version until each one's own check passes on the new one.
+
+MIT © Lucas Traba
