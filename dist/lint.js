@@ -14,7 +14,7 @@ const plugin = {
 };
 const SCRIPT = ['**/*.{js,mjs,cjs,jsx,ts,mts,cts,tsx}'];
 const TYPESCRIPT = ['**/*.{ts,mts,cts,tsx}'];
-const TESTS = ['**/*.{test,spec}.*', '**/test/**', '**/tests/**', '**/test.mjs'];
+const TESTS = ['**/*.{test,spec}.*', '**/test/**', '**/tests/**', '**/test.{mjs,ts}'];
 const UNUSED = { argsIgnorePattern: '^_', varsIgnorePattern: '^_', caughtErrors: 'none', ignoreRestSiblings: true };
 const everywhere = {
     'gesso/no-kill-by-name': 'error',

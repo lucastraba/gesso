@@ -56,6 +56,14 @@ test("Node's test runner waits for its own tests, and not for a subtest", async 
   for (const call of forgotten) assert.equal(await isForgotten(call), true, call);
 });
 
+// 2026-12-31: a project's test.mjs became test.ts, and the same file was suddenly too long.
+test('a file called test may grow long and take a shortcut, in JavaScript and in TypeScript', async () => {
+  const long = 'go();\n'.repeat(601);
+  for (const file of ['src/test.mjs', 'src/test.ts', 'src/a.test.ts']) assert.deepEqual(await broken(file, long), [], file);
+  assert.deepEqual(await broken('src/test.ts', 'export const first = (list: any) => list!.at(0)!;\n'), []);
+  assert.deepEqual(await broken('src/latest.ts', long), ['max-lines']);
+});
+
 test('an empty catch and a silenced rule both need a reason', async () => {
   assert.deepEqual(await broken('src/a.ts', 'try { go(); } catch {}\n'), ['no-empty']);
   assert.deepEqual(await broken('src/a.ts', 'try { go(); } catch { /* the file may not be there yet */ }\n'), []);
