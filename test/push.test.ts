@@ -186,8 +186,17 @@ test('a push that changes the named files prints the reminder and is not stopped
   assert.doesNotMatch((await checkPush(root, root, { sha: later, ref: 'refs/heads/work', remote: pushed })).text, /Reminder/);
   assert.match((await checkPush(root, root, { sha: later, ref: 'refs/heads/work', remote: '0'.repeat(40) })).text, /Reminder/);
 
+  // Nor does it speak of what a merge brings in from main.
+  git('checkout', '-q', '--detach', base);
+  commit({ 'voice.md': 'from somebody else\n' });
+  git('push', '-q', 'origin', 'HEAD:main');
+  git('checkout', '-q', '--detach', base);
+  const mine = commit({ 'other.md': 'mine\n' });
+  git('merge', '-q', '-m', 'merge', 'origin/main');
+  assert.doesNotMatch((await checkPush(root, root, { sha: git('rev-parse', 'HEAD'), ref: 'refs/heads/work', remote: mine })).text, /Reminder/);
+
   // A named file that goes away is a change too, and a push that is stopped still says why at the end.
-  git('reset', '-q', '--hard', base);
+  git('checkout', '-q', '--detach', base);
   git('rm', '-q', 'voice.md');
   const stopped = await push(commit({ 'a.js': BROKEN }));
   assert.equal(stopped.ok, false);
