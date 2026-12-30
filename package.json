@@ -1,6 +1,6 @@
 {
   "name": "gesso",
-  "version": "0.4.1",
+  "version": "0.4.2",
   "private": true,
   "description": "One set of checks for all of Lucas's projects.",
   "type": "module",

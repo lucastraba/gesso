@@ -45,7 +45,8 @@ const typescript: Linter.RulesRecord = {
 };
 
 const typed: Linter.RulesRecord = {
-  '@typescript-eslint/no-floating-promises': 'error',
+  // Node's own test functions return a promise that the test runner waits for.
+  '@typescript-eslint/no-floating-promises': ['error', { allowForKnownSafeCalls: [{ from: 'package', package: 'node:test', name: ['test', 'it', 'describe', 'suite'] }] }],
   '@typescript-eslint/no-misused-promises': ['error', { checksVoidReturn: false }],
   '@typescript-eslint/await-thenable': 'error',
   '@typescript-eslint/switch-exhaustiveness-check': ['error', { considerDefaultExhaustiveForUnions: true }],

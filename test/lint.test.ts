@@ -41,6 +41,13 @@ test('a promise nobody waits for is caught', async () => {
   assert.deepEqual(await broken('typed/b.ts', 'const save = async () => 1;\nsave();\nexport {};\n'), ['@typescript-eslint/no-floating-promises']);
 });
 
+test("Node's test runner waits for its own tests", async () => {
+  writeFileSync(join(root, 'typed/node.d.ts'), "declare module 'node:test' { export function test(name: string, run: () => Promise<void>): Promise<void>; }\n");
+  const code = (call: string) => `import { test } from 'node:test';\nconst save = async () => {};\n${call}\n`;
+  assert.deepEqual(await broken('typed/c.ts', code("test('saves', async () => { await save(); });")), []);
+  assert.deepEqual(await broken('typed/c.ts', code("test('saves', async () => { save(); });")), ['@typescript-eslint/no-floating-promises']);
+});
+
 test('an empty catch and a silenced rule both need a reason', async () => {
   assert.deepEqual(await broken('src/a.ts', 'try { go(); } catch {}\n'), ['no-empty']);
   assert.deepEqual(await broken('src/a.ts', 'try { go(); } catch { /* the file may not be there yet */ }\n'), []);
