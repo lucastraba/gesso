@@ -25,10 +25,13 @@ const commit = (files: Record<string, string>): string => {
   git('commit', '-qm', 'change', `--date=${1_800_000_000 + commits} +0000`);
   return git('rev-parse', 'HEAD');
 };
+const reviewer = (script: string) => {
+  writeFileSync(join(world, 'reviewer'), `#!/bin/sh\n${script}\n`);
+  chmodSync(join(world, 'reviewer'), 0o755);
+};
 const says = (...findings: object[]) => {
   const text = JSON.stringify({ proof: 'PROOF', findings });
-  writeFileSync(join(world, 'reviewer'), `#!/bin/sh\nproof=$(git tag -l --format='%(contents:subject)' review-proof)\nsed "s/PROOF/$proof/" > "$1" <<'E'\n${text}\nE\n`);
-  chmodSync(join(world, 'reviewer'), 0o755);
+  reviewer(`proof=$(git tag -l --format='%(contents:subject)' review-proof)\nsed "s/PROOF/$proof/" > "$1" <<'E'\n${text}\nE`);
 };
 const finding = (blocks: boolean) => ({ file: 'a.js:1', problem: 'it deletes the wrong file', why: 'his note is gone', blocks });
 const main = () => git('rev-parse', 'main');
@@ -106,9 +109,9 @@ test('a fix that silences a rule or skips a test is read again', () => {
 
 test('a reviewer that crashes or answers nonsense is no review', () => {
   commit({ 'a.js': 'stop();\n' });
-  writeFileSync(join(world, 'reviewer'), '#!/bin/sh\necho out of quota >&2\nexit 1\n');
+  reviewer('echo out of quota >&2\nexit 1');
   assert.throws(read, /counts as not reviewed[\s\S]*out of quota/);
-  writeFileSync(join(world, 'reviewer'), '#!/bin/sh\necho "{}" > "$1"\n');
+  reviewer('echo "{}" > "$1"');
   assert.throws(read, /no list of findings/);
   assert.match(problem() ?? '', /No fresh agent/);
 });
@@ -180,7 +183,7 @@ test('a fix still counts after a rebase', () => {
 
 test('a reviewer that could not read the repository is no review', () => {
   commit({ 'a.js': 'stop();\n' });
-  writeFileSync(join(world, 'reviewer'), '#!/bin/sh\necho \'{ "proof": "", "findings": [] }\' > "$1"\n');
+  reviewer('echo \'{ "proof": "", "findings": [] }\' > "$1"');
   assert.throws(read, /could not read the repository/);
   assert.match(problem() ?? '', /No fresh agent/);
 });

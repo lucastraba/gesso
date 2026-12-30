@@ -47,7 +47,7 @@ export const brief = (base, sha, weaker) => [
     `Code review of one change in this repository: git diff ${base} ${sha}. You did not write it. Read-only: no edits, no git writes, no comments anywhere.`,
     'First run: git show --no-patch review-proof. Put the word in its message in "proof": it shows that you could read this repository. If the command fails, leave "proof" empty.',
     'Read CLAUDE.md or AGENTS.md if there is one, the changed code, and what calls it. Correctness first, then data loss, security, and tests that are missing or can\'t fail.',
-    'This is the only round. Set "blocks" to true only for a defect that could plausibly reach the person using this, with a concrete case that triggers it. These are one person\'s own tools: style, wording and cases that need several coincidences never block. Report those only when they are worth a line, with "blocks" false. No findings is a fine answer.',
+    'This is the only round. Set "blocks" to true only for a defect that could plausibly reach the person using this, with a concrete case that triggers it. These are one person\'s own tools: style, wording and cases that need several coincidences never block, and neither does a way around a check that somebody would have to take on purpose. Report those only when they are worth a line, with "blocks" false. No findings is a fine answer.',
     weaker.length
         ? `This change makes the checks weaker in these ways. Judge each one: is it needed, and does its written reason hold? One that only makes a failing check pass blocks.\n${weaker.map((line) => `- ${line}`).join('\n')}`
         : '',
@@ -126,7 +126,7 @@ const ask = (root, base, sha, text) => {
         rmSync(copy, { recursive: true, force: true });
     }
 };
-const commitsIn = (root, range) => git(root, 'log', '--format=%ae %at', range).split('\n').filter(Boolean);
+const commitsIn = (root, range) => git(root, 'log', '--format=%ae %at %s', range).split('\n').filter(Boolean);
 export const review = (root, project, base, sha) => {
     const files = changesOf(root, base, sha);
     if (!files.length)
