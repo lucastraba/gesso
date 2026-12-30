@@ -1,0 +1,90 @@
+// gesso join: brings a project in. An empty folder gets a strict TypeScript start with one test; a project that exists gets
+// the checks as they are, with what it already breaks counted.
+import { spawnSync } from 'node:child_process';
+import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
+import { basename, join } from 'node:path';
+import { countPassed } from "./count.js";
+import { git } from "./git.js";
+const own = join(import.meta.dirname, '..');
+const readPackage = (folder) => JSON.parse(readFileSync(join(folder, 'package.json'), 'utf8'));
+export const HOOK = '.githooks/pre-push';
+export const isGesso = (root) => existsSync(join(root, 'package.json')) && readPackage(root).name === 'gesso';
+export const isHookCurrent = (root) => existsSync(join(root, HOOK)) && readFileSync(join(root, HOOK), 'utf8') === readFileSync(join(own, 'hooks/pre-push'), 'utf8');
+export const placeHook = (root) => {
+    mkdirSync(join(root, '.githooks'), { recursive: true });
+    copyFileSync(join(own, 'hooks/pre-push'), join(root, HOOK));
+    chmodSync(join(root, HOOK), 0o755);
+};
+const filesOf = (root) => git(root, 'ls-files', '--cached', '--others', '--exclude-standard').split('\n').filter(Boolean);
+const starter = (name) => ({
+    'package.json': `${JSON.stringify({ name, private: true, type: 'module', engines: { node: '>=24' }, scripts: { start: 'node src/main.ts', test: 'node --test "test/**/*.test.ts"' } }, null, 2)}\n`,
+    'tsconfig.json': `${JSON.stringify({ extends: 'gesso/tsconfig.json', compilerOptions: { types: ['node'] }, include: ['src', 'test'] }, null, 2)}\n`,
+    'src/main.ts': `export const greet = (name: string): string => \`Hello, \${name}.\`;\n\nif (import.meta.main) console.log(greet('Lucas'));\n`,
+    'test/main.test.ts': `import assert from 'node:assert/strict';\nimport { test } from 'node:test';\nimport { greet } from '../src/main.ts';\n\ntest('greets by name', () => {\n  assert.equal(greet('Ada'), 'Hello, Ada.');\n});\n`,
+    '.gitignore': 'node_modules/\n.env*\n',
+    'README.md': `# ${name}\n\nWhat it is, in one sentence.\n\n\`pnpm start\` runs it, \`pnpm check\` checks everything.\n`,
+    'CLAUDE.md': `# ${name}\n\n- \`pnpm check\` has to pass. The rules come from gesso (\`~/repos/gesso/README.md\`); what this project runs is in \`gesso.json\`.\n- Code reaches \`main\` after \`pnpm gesso review\`, and the push hook sees to it. There is no PR to open.\n- A mistake made twice becomes a rule in gesso, so that every project gets it.\n`,
+});
+const kindsOf = (root, files) => {
+    const { dependencies, devDependencies } = readPackage(root);
+    const kinds = [{ ...dependencies, ...devDependencies }.vue ? 'vue' : 'node'];
+    if (files.some((file) => file.endsWith('.py')))
+        kinds.push('python');
+    return kinds;
+};
+// What the project's own test command does today is what it may not fall below.
+const testsOf = (root) => {
+    if (!readPackage(root).scripts?.test)
+        return [];
+    const run = spawnSync('pnpm', ['-s', 'test'], { cwd: root, encoding: 'utf8', maxBuffer: 1 << 28 });
+    const passed = countPassed(`${run.stdout}\n${run.stderr}`);
+    if (run.status !== 0 || !passed) {
+        throw new Error(`"pnpm test" ${run.status === 0 ? 'passes without saying how many tests ran' : 'fails'}. Repair that first, then run this again:\n${`${run.stdout}\n${run.stderr}`.trim().slice(-1500)}`);
+    }
+    return [{ name: 'tests', run: 'pnpm -s test', atLeast: passed }];
+};
+const pnpm = (root, ...args) => {
+    const run = spawnSync('pnpm', args, { cwd: root, encoding: 'utf8' });
+    if (run.status !== 0)
+        throw new Error(`pnpm ${args.join(' ')} failed:\n${`${run.stdout}\n${run.stderr}`.trim().slice(-1500)}`);
+};
+export const joinProject = (root) => {
+    const write = (file, text) => {
+        mkdirSync(join(root, file, '..'), { recursive: true });
+        writeFileSync(join(root, file), text);
+    };
+    if (existsSync(join(root, 'gesso.json')))
+        throw new Error('This project already has a gesso.json.');
+    const isNew = filesOf(root).every((file) => /^(README\.md|LICENSE|\.gitignore)$/.test(file));
+    if (isNew)
+        for (const [file, text] of Object.entries(starter(basename(root))))
+            if (!existsSync(join(root, file)))
+                write(file, text);
+    if (!existsSync(join(root, 'package.json')))
+        write('package.json', `${JSON.stringify({ name: basename(root), private: true, type: 'module' }, null, 2)}\n`);
+    if (isNew)
+        symlinkSync('CLAUDE.md', join(root, 'AGENTS.md'));
+    const source = process.env.GESSO_SOURCE ?? `git+https://github.com/lucastraba/gesso.git#v${readPackage(own).version}`;
+    pnpm(root, 'add', '-D', ...(isNew ? ['typescript', '@types/node'] : []), source);
+    const files = filesOf(root);
+    const config = {
+        kinds: kindsOf(root, files),
+        types: existsSync(join(root, 'tsconfig.json')) ? ['tsc --noEmit -p .'] : [],
+        ...(isNew ? { lint: { typed: ['src/**/*.ts'] } } : {}),
+        tests: testsOf(root),
+    };
+    write('gesso.json', `${JSON.stringify(config, null, 2)}\n`);
+    const module = readFileSync(join(root, 'package.json'), 'utf8').includes('"type": "module"');
+    write(module ? 'eslint.config.js' : 'eslint.config.mjs', "import { lint } from 'gesso/lint';\n\nexport default lint(import.meta.dirname);\n");
+    placeHook(root);
+    const settings = readPackage(root);
+    const old = settings.scripts?.check;
+    settings.scripts = { ...settings.scripts, prepare: 'git config core.hooksPath .githooks || true', check: 'gesso check' };
+    write('package.json', `${JSON.stringify(settings, null, 2)}\n`);
+    git(root, 'config', 'core.hooksPath', '.githooks');
+    return [
+        isNew ? 'A new project, with one test.' : 'Joined. Look at gesso.json: list the generated or foreign files under lint.ignore, and the files a tsconfig covers under lint.typed.',
+        ...(old ? [`"pnpm check" was "${old}". If that did more than lint and types, add it to gesso.json under steps.`] : []),
+        ...(isNew ? [] : ['Then: pnpm gesso fix, repair what is quick to repair, pnpm gesso baseline for the rest, and pnpm check.']),
+    ];
+};

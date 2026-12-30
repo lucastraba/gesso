@@ -54,6 +54,15 @@ export const checkBaseline = (root, base, sha) => {
     const grown = base === null ? [] : growth(parseBaseline(fileAt(root, base, BASELINE)), parseBaseline(fileAt(root, sha, BASELINE)), pinAt(root, base) !== pinAt(root, sha));
     return { name: 'baseline', ok: grown.length === 0, seconds: (Date.now() - started) / 1000, output: grown.join('\n') };
 };
+// New code is TypeScript: Node runs it as it is, and half of the checks need its types. A file that another program can only
+// load as JavaScript says so in its first lines: "gesso: js -- why".
+export const checkLanguage = (root, base, sha) => {
+    const added = base === null ? [] : git(root, 'diff', '--name-only', '-z', '-M', '--diff-filter=A', base, sha).split('\0');
+    const wrong = added.filter((file) => /\.[cm]?jsx?$/.test(file) && !/\.config\.[cm]?js$|(^|\/)(dist|vendor)\//.test(file))
+        .filter((file) => !/gesso: js -- \S/.test(fileAt(root, sha, file)?.split('\n').slice(0, 5).join('\n') ?? ''));
+    const output = wrong.map((file) => `${file} is new JavaScript. Write it as .ts, or say in its first lines what can only load JavaScript: // gesso: js -- why`);
+    return { name: 'language', ok: !wrong.length, seconds: 0, output: output.join('\n') };
+};
 const copyCommit = (root, packages, sha) => {
     const copy = mkdtempSync(join(tmpdir(), 'gesso-push-'));
     const unpack = 'set -e; git archive --format=tar "$1" > "$2/.tar"; tar -xf "$2/.tar" -C "$2"; rm "$2/.tar"';
@@ -90,7 +99,7 @@ export const checkPush = async (root, packages, push) => {
     const copy = copyCommit(root, packages, sha);
     let outcomes;
     try {
-        outcomes = [checkBaseline(root, base, sha), ...await check(copy, true), ...checkReview(root, { sha, ref }, base)];
+        outcomes = [checkBaseline(root, base, sha), checkLanguage(root, base, sha), ...await check(copy, true), ...checkReview(root, { sha, ref }, base)];
     }
     finally {
         rmSync(copy, { recursive: true, force: true });

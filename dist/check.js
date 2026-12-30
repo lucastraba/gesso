@@ -4,6 +4,7 @@ import { createRequire } from 'node:module';
 import { delimiter, dirname, join } from 'node:path';
 import { readConfig } from "./config.js";
 import { countPassed } from "./count.js";
+import { HOOK, isGesso, isHookCurrent } from "./start.js";
 const eslintBin = join(dirname(createRequire(import.meta.url).resolve('eslint/package.json')), 'bin/eslint.js');
 const run = (name, command, root, shell = false) => new Promise((resolve) => {
     const started = Date.now();
@@ -30,6 +31,9 @@ export const check = async (root, quick) => {
         run('lint', lintArgs(), root),
         ...config.types.map((command) => run(`types (${command})`, [command], root, true)),
     ]);
+    if (!isGesso(root) && !isHookCurrent(root)) {
+        outcomes.push({ name: 'push hook', ok: false, seconds: 0, output: `${HOOK} isn't the one this version of gesso brings. Run: pnpm gesso fix` });
+    }
     if (quick)
         return outcomes;
     for (const step of config.steps)

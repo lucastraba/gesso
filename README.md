@@ -8,9 +8,10 @@ A project joins with a pinned version of this repo, a `gesso.json` that says wha
 
 | | |
 |---|---|
+| `node ~/repos/gesso/dist/cli.js join` | brings the current folder in: an empty one (after `git init`) gets a strict TypeScript start with one test, an existing project gets the checks with its test count measured |
 | `pnpm gesso check` | everything: lint, types, the project's own steps, and the tests, counted |
 | `pnpm gesso check --quick` | lint and types, which is what a push waits for |
-| `pnpm gesso fix` | what the linter can fix by itself |
+| `pnpm gesso fix` | what the linter can fix by itself, and the current push hook |
 | `pnpm gesso baseline` | after moving to a new version: count what its new rules find here |
 | `pnpm gesso review` | a fresh agent reads what isn't on `main` yet |
 | `pnpm gesso answer 2 "…"` | what was done about finding 2, or why it isn't a problem |
@@ -21,6 +22,7 @@ A project joins with a pinned version of this repo, a `gesso.json` that says wha
 - **A test run has to say how many tests passed.** `gesso.json` names the fewest it accepts. An exit code of 0 isn't enough: k-twitch's full check left out 336 Python tests and passed, and `pnpm test` in Stone ran none of its 420.
 - **The push check looks at the commit, not the working folder** (`src/push.ts`), because several agents share the checkouts.
 - **Code is reviewed before it reaches `main`** (`src/review.ts`), by an agent that didn't write it: Codex, or Claude when Codex wrote it or can't answer. The push waits until every blocking finding has an answer. The reviewer has to bring back a word it can only read from the commits, because a sandbox that can't run anything otherwise passes for "no findings". There is one round: a fix of up to 150 lines doesn't start another, unless it silences a rule, skips a test or changes what is checked. Prose needs no review, and neither does a branch. If nobody can review, `GESSO_NO_REVIEW="why" git push` goes through and the reason is kept.
+- **New code is TypeScript.** A new `.js` file is stopped, unless its first lines say what can only load JavaScript: `// gesso: js -- why`. Files that were JavaScript already stay until somebody converts them.
 - **An exception needs a written reason**, on the line itself: `// eslint-disable-next-line <rule> -- why`.
 - **Every rule is an error or it is off.** Nobody reads warnings.
 

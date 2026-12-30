@@ -1,11 +1,11 @@
 // Real repositories: a bare remote, a clone, and pushes checked the way the hook does it.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, beforeEach, test } from 'node:test';
-import { checkPush, parsePushes } from '../src/push.ts';
+import { checkLanguage, checkPush, parsePushes } from '../src/push.ts';
 import { review } from '../src/review.ts';
 
 const world = mkdtempSync(join(tmpdir(), 'gesso-test-'));
@@ -31,7 +31,9 @@ const commit = (files: Record<string, string>): string => {
 // To a branch: what main asks for on top is in review.test.ts.
 const push = (sha: string) => checkPush(root, root, { sha, ref: 'refs/heads/work' });
 const pushMain = (sha: string) => checkPush(root, root, { sha, ref: 'refs/heads/main' });
+const hook = readFileSync(join(import.meta.dirname, '../hooks/pre-push'), 'utf8');
 const project = (pin: string) => ({
+  '.githooks/pre-push': hook,
   'gesso.json': '{ "kinds": ["node"] }',
   'eslint.config.js': `import { lint } from '${sources}/lint.ts';\nexport default lint(import.meta.dirname);\n`,
   'package.json': JSON.stringify({ name: 'p', type: 'module', devDependencies: { gesso: pin } }),
@@ -41,7 +43,7 @@ const recorded = (count: number) => JSON.stringify({ 'a.js': { eqeqeq: { count }
 beforeEach(() => {
   made += 1;
   root = join(world, `project-${made}`);
-  mkdirSync(root);
+  mkdirSync(join(root, '.githooks'), { recursive: true });
   execFileSync('git', ['init', '-q', '--bare', '-b', 'main', `${root}.git`]);
   git('init', '-q', '-b', 'main');
   git('remote', 'add', 'origin', `${root}.git`);
@@ -119,8 +121,24 @@ test('another clone already pushed the reviewed work, and this one has not fetch
   writeFileSync(reviewer, `#!/bin/sh\nproof=$(git tag -l --format='%(contents:subject)' review-proof)\necho '${found}' | sed "s/PROOF/$proof/" > "$1"\n`, { mode: 0o755 });
   process.env.GESSO_REVIEWER = reviewer;
   review(root, `project-${made}`, base, sha);
-  const next = commit({ 'b.js': 'export const other = 1;\n' });
+  const next = commit({ 'b.ts': 'export const other = 1;\n' });
   assert.equal((await pushMain(next)).ok, true);
   const verdict = await checkPush(root, root, { sha: next, ref: 'refs/heads/main', remote: sha });
   assert.match(verdict.text, /No fresh agent/);
+});
+
+test('a hook from another version is pointed out', async () => {
+  const verdict = await push(commit({ '.githooks/pre-push': '#!/bin/sh\nexit 0\n' }));
+  assert.equal(verdict.ok, false);
+  assert.match(verdict.text, /pnpm gesso fix/);
+});
+
+test('new code is TypeScript, unless the file says why it can not be', () => {
+  const base = git('rev-parse', 'HEAD');
+  const added = (files: Record<string, string>) => checkLanguage(root, base, commit(files));
+  assert.equal(added({ 'a.js': `${CLEAN}export const more = 1;\n`, 'vite.config.js': '\n', 'new.ts': '\n' }).ok, true);
+  git('mv', 'a.js', 'moved.js');
+  assert.equal(added({}).ok, true);
+  assert.equal(added({ 'plugin.js': '// gesso: js -- Obsidian loads plugins as plain JavaScript\n' }).ok, true);
+  assert.match(added({ 'tool.mjs': '\n' }).output, /^tool\.mjs is new JavaScript/);
 });

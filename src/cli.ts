@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+// gesso join              brings this folder in, new or not. From a folder without gesso: node ~/repos/gesso/dist/cli.js join
 // gesso check [--quick]   everything, or only what a push waits for
 // gesso fix               what the linter can fix by itself, and shrink the baseline to what is left
 // gesso baseline          count what a new gesso version finds here, so that it can only go down
@@ -13,6 +14,7 @@ import { hasConfig } from './config.ts';
 import { git } from './git.ts';
 import { baseOf, checkPush, parsePushes, projectOf } from './push.ts';
 import { answer, describe, review } from './review.ts';
+import { isGesso, joinProject, placeHook } from './start.ts';
 
 const [command, ...options] = process.argv.slice(2);
 const root = git(process.cwd(), 'rev-parse', '--show-toplevel');
@@ -31,6 +33,10 @@ const main = async (): Promise<number> => {
       ok = ok && verdict.ok;
     }
     return ok ? 0 : 1;
+  }
+  if (command === 'join') {
+    console.log(joinProject(root).join('\n'));
+    return 0;
   }
   if (command === 'review') {
     // The push compares with main as GitHub has it. Offline, the last known one has to do.
@@ -57,9 +63,10 @@ const main = async (): Promise<number> => {
     console.log(summary(outcomes));
     return outcomes.every((outcome) => outcome.ok) ? 0 : 1;
   }
+  if (command === 'fix' && !isGesso(root)) placeHook(root);
   if (command === 'fix') return eslint('--fix', ...(existsSync(join(root, 'eslint-suppressions.json')) ? ['--prune-suppressions'] : []));
   if (command === 'baseline') return eslint('--suppress-all');
-  console.error('Use: gesso check [--quick] | fix | baseline | review | answer <number> "<text>" | push');
+  console.error('Use: gesso join | check [--quick] | fix | baseline | review | answer <number> "<text>" | push');
   return 1;
 };
 
