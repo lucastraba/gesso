@@ -68,6 +68,12 @@ test("a project's own lint config or hook is never written over", () => {
   assert.equal(existsSync(join(root, 'gesso.json')), false);
 });
 
+test("a hook in Git's own folder would stop running, so it is named first", () => {
+  mkdirSync(join(root, '.git/hooks'), { recursive: true });
+  write('.git/hooks/pre-commit', '#!/bin/sh\nscan-secrets\n');
+  assert.throws(() => joinProject(root), /\.git\/hooks\/pre-commit/);
+});
+
 test('the hook only runs the gesso that the commit asks for', () => {
   const pin = (version: string) => {
     write('package.json', `{ "devDependencies": { "gesso": "git+https://github.com/lucastraba/gesso.git#v${version}" } }`);
@@ -77,6 +83,7 @@ test('the hook only runs the gesso that the commit asks for', () => {
   mkdirSync(join(root, 'node_modules/gesso/dist'), { recursive: true });
   write('node_modules/gesso/package.json', '{\n  "name": "gesso",\n  "version": "1.2.3"\n}\n');
   write('node_modules/gesso/dist/cli.js', "console.log('checked');\n");
+  write('pnpm-lock.yaml', '');
   placeHook(root);
   const push = () => spawnSync('sh', [join(root, HOOK)], { cwd: root, encoding: 'utf8' });
   pin('1.2.3');

@@ -1,7 +1,7 @@
 // gesso join: brings a project in. An empty folder gets a strict TypeScript start with one test; a project that exists gets
 // the checks as they are, with what it already breaks counted.
 import { spawnSync } from 'node:child_process';
-import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { countPassed } from './count.ts';
 import { git } from './git.ts';
@@ -59,9 +59,13 @@ const pnpm = (root: string, ...args: string[]): void => {
 // What a project already has of its own is for whoever joins it to keep or drop, so nothing is touched before that is settled.
 const inTheWay = (root: string): string[] => {
   const hooks = spawnSync('git', ['config', 'core.hooksPath'], { cwd: root, encoding: 'utf8' }).stdout.trim();
+  // Hooks in Git's own folder stop running once core.hooksPath points elsewhere.
+  const folder = git(root, 'rev-parse', '--path-format=absolute', '--git-path', 'hooks');
+  const local = hooks || !existsSync(folder) ? [] : readdirSync(folder).filter((name) => !name.endsWith('.sample'));
   return [
-    ...filesOf(root).filter((file) => /^(eslint\.config\.[cm]?[jt]s|\.eslintrc.*|\.oxlintrc\.json)$/.test(file))
+    ...readdirSync(root).filter((file) => /^(eslint\.config\.[cm]?[jt]s|\.eslintrc.*|\.oxlintrc\.json)$/.test(file))
       .map((file) => `${file}: move it away. Afterwards put the rules worth keeping behind the shared ones: export default [...lint(import.meta.dirname), …]`),
+    ...local.map((name) => `.git/hooks/${name}: it would stop running. Move it to .githooks/ if it isn't a push check, or list what it checks under steps in gesso.json, and remove it`),
     ...(existsSync(join(root, HOOK)) || (hooks && hooks !== '.githooks')
       ? [`${hooks || HOOK}: the project has a push hook already. List what it checks under steps in gesso.json, and remove it`] : []),
   ];

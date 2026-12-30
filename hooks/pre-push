@@ -3,11 +3,11 @@
 # This file belongs to gesso: `pnpm gesso fix` puts the current one here.
 root=$(git rev-parse --show-toplevel)
 main=$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")
-# A worktree without packages borrows the main checkout's. Either way it has to be the gesso this commit asks for: after a
+# A worktree without packages borrows the main checkout's, if both lock the same versions. Either way it has to be the gesso this commit asks for: after a
 # pull without an install, the old one would let through what the new one stops.
 for packages in "$root" "$main"; do
   gesso="$packages/node_modules/gesso"
-  [ -f "$gesso/dist/cli.js" ] || continue
+  [ -f "$gesso/dist/cli.js" ] && cmp -s "$root/pnpm-lock.yaml" "$packages/pnpm-lock.yaml" || continue
   version=$(sed -n 's/^ *"version": *"\([^"]*\)".*/\1/p' "$gesso/package.json" | head -n 1)
   if git show HEAD:package.json | grep -qF "gesso.git#v$version\""; then
     GESSO_PACKAGES="$packages" exec node "$gesso/dist/cli.js" push
