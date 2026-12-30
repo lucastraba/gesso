@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, beforeEach, test } from 'node:test';
 import { loosened } from '../src/change.ts';
-import { answer, land, missing, review } from '../src/review.ts';
+import { answer, missing, review } from '../src/review.ts';
 
 const world = mkdtempSync(join(tmpdir(), 'gesso-review-test-'));
 process.env.GESSO_STATE = join(world, 'state');
@@ -16,11 +16,13 @@ after(() => rmSync(world, { recursive: true, force: true }));
 let root = '';
 let name = '';
 let made = 0;
+let commits = 0;
 const git = (...args: string[]) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...args], { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
 const commit = (files: Record<string, string>): string => {
   for (const [file, text] of Object.entries(files)) writeFileSync(join(root, file), text);
   git('add', '.');
-  git('commit', '-qm', 'change');
+  commits += 1;
+  git('commit', '-qm', `change ${commits}`);
   return git('rev-parse', 'HEAD');
 };
 const says = (...findings: object[]) => {
@@ -34,8 +36,7 @@ const base = () => git('merge-base', 'main', 'HEAD');
 const problem = () => missing(root, name, base(), git('rev-parse', 'HEAD'));
 const read = () => review(root, name, base(), git('rev-parse', 'HEAD'));
 const say = (number: number, text: string) => answer(root, name, base(), git('rev-parse', 'HEAD'), number, text);
-// What the hook and the push do together.
-const ship = () => { land(root, name, base(), git('rev-parse', 'HEAD')); git('checkout', '-q', 'main'); git('merge', '-q', '--ff-only', 'work'); git('checkout', '-q', 'work'); };
+const ship = () => { git('checkout', '-q', 'main'); git('merge', '-q', '--ff-only', 'work'); git('checkout', '-q', 'work'); };
 const lines = (count: number) => Array.from({ length: count }, (_, i) => `go(${i});`).join('\n') + '\n';
 
 beforeEach(() => {
@@ -184,16 +185,39 @@ test('a reviewer that could not read the repository is no review', () => {
   assert.match(problem() ?? '', /No fresh agent/);
 });
 
-test('a push that GitHub refuses does not use up the review', () => {
-  commit({ 'a.js': 'stop();\n', 'b.js': 'help();\n' });
-  says(finding(true));
+test('leaving out what the review read is a change too', () => {
+  commit({ 'a.js': 'stop();\n', 'b.test.js': lines(200) });
+  says();
   read();
-  commit({ 'a.js': 'check(); stop();\n' });
-  say(1, 'It checks the path first now.');
-  land(root, name, base(), git('rev-parse', 'HEAD'));
+  git('rm', '-q', 'b.test.js');
+  commit({ 'c.md': 'words\n' });
+  assert.match(problem() ?? '', /No fresh agent/);
+});
+
+test('sharing one identical file with reviewed work is not being that work', () => {
+  commit({ 'package.json': '{ "version": "2" }', 'a.js': 'stop();\n' });
+  says(finding(false));
+  read();
+  git('checkout', '-q', '-b', 'second', 'main');
+  commit({ 'package.json': '{ "version": "2" }', 'other.js': 'wait();\n' });
+  assert.match(problem() ?? '', /No fresh agent/);
+});
+
+test('swapping one skipped test for another is read again', () => {
+  commit({ 'b.test.js': "test.skip('needs a browser');\n" });
+  says(finding(false));
+  read();
+  commit({ 'b.test.js': "test.skip('fails since today');\n" });
+  assert.match(problem() ?? '', /No fresh agent/);
+});
+
+test('asking for more tests is no weakening, asking for fewer is', () => {
+  const config = (atLeast: number) => ({ 'gesso.json': JSON.stringify({ kinds: ['node'], tests: [{ name: 'tests', run: 'x', atLeast }] }) });
   git('checkout', '-q', 'main');
-  commit({ 'other.js': 'wait();\n' });
-  git('checkout', '-q', 'work');
-  git('rebase', '-q', 'main');
-  assert.equal(problem(), null);
+  commit(config(10));
+  git('checkout', '-q', '-B', 'work');
+  commit(config(12));
+  assert.deepEqual(loosened(root, base(), git('rev-parse', 'HEAD')), []);
+  commit(config(9));
+  assert.equal(loosened(root, base(), git('rev-parse', 'HEAD')).length, 1);
 });

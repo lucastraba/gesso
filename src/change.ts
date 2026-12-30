@@ -23,22 +23,30 @@ export const changesOf = (root: string, base: string, sha: string): FileChange[]
 const GATE = /(^|\/)(gesso\.json|eslint\.config\.[a-z]+|tsconfig[^/]*\.json|vitest\.config\.[a-z]+)$|(^|\/)\.githooks\//;
 const TEST = /\.(test|spec)\.[a-z]+$|(^|\/)(test\.mjs|test_[^/]*\.py)$/;
 
-// Every way this change makes the checks weaker, as far as a script can tell. The reviewer judges each one.
+// Raising the number of tests that must pass is what adding tests asks for, and weakens nothing.
+const onlyMoreTests = (root: string, base: string, sha: string): boolean => {
+  type Tests = { tests?: { atLeast?: number }[] };
+  const [before, after] = [base, sha].map((commit) => JSON.parse(fileAt(root, commit, 'gesso.json') ?? '{}') as Tests);
+  const without = (config?: Tests): string => JSON.stringify({ ...config, tests: config?.tests?.map((step) => ({ ...step, atLeast: 0 })) });
+  return without(before) === without(after) && (after?.tests ?? []).every(({ atLeast = 0 }, index) => atLeast >= (before?.tests?.[index]?.atLeast ?? 0));
+};
+
+// Every way this change makes the checks weaker, as far as a script can tell. The reviewer judges each one. The hashes tell
+// one skipped test or edit from the next, so a later one in the same file is read again.
 export const loosened = (root: string, base: string, sha: string): string[] => {
   const found: string[] = [];
   const parts = git(root, 'diff', '--name-status', '-z', '--no-renames', base, sha).split('\0');
   for (let at = 0; at + 1 < parts.length; at += 2) {
     const status = parts[at], file = parts[at + 1] ?? '';
-    // The hash tells this edit from a later one to the same file, which has to be read again.
     const edit = (): string => hashOf(changedLines(git(root, 'diff', '--no-renames', base, sha, '--', file))).slice(0, 7);
-    if (GATE.test(file) && status !== 'A') found.push(`${file} was ${status === 'D' ? 'deleted' : `changed (${edit()})`}: it decides what is checked`);
+    if (GATE.test(file) && status !== 'A' && !(status === 'M' && file === 'gesso.json' && onlyMoreTests(root, base, sha))) found.push(`${file} was ${status === 'D' ? 'deleted' : `changed (${edit()})`}: it decides what is checked`);
     if (TEST.test(file) && status === 'D') found.push(`${file} was deleted: it holds tests`);
     if (status === 'D' || PROSE.test(file)) continue;
     const added = changedLines(git(root, 'diff', '--no-renames', base, sha, '--', file)).filter((text) => text.startsWith('+'));
-    const silenced = added.filter((text) => /(eslint|oxlint)-disable|@ts-(expect-error|ignore|nocheck)|# (noqa|type: ignore)/.test(text)).length;
-    const skipped = added.filter((text) => /\b(test|it|describe)\.(skip|only|todo)\b|\bskip: |pytest\.mark\.skip/.test(text)).length;
-    if (silenced) found.push(`${file}: ${silenced} new comment(s) that silence a rule`);
-    if (skipped) found.push(`${file}: ${skipped} new test(s) skipped or singled out`);
+    const silenced = added.filter((text) => /(eslint|oxlint)-disable|@ts-(expect-error|ignore|nocheck)|# (noqa|type: ignore)/.test(text));
+    const skipped = added.filter((text) => /\b(test|it|describe)\.(skip|only|todo)\b|\bskip: |pytest\.mark\.skip/.test(text));
+    if (silenced.length) found.push(`${file}: ${silenced.length} new comment(s) that silence a rule (${hashOf(silenced).slice(0, 7)})`);
+    if (skipped.length) found.push(`${file}: ${skipped.length} new test(s) skipped or singled out (${hashOf(skipped).slice(0, 7)})`);
   }
   const before = totals(parseBaseline(fileAt(root, base, 'eslint-suppressions.json')));
   for (const [rule, count] of totals(parseBaseline(fileAt(root, sha, 'eslint-suppressions.json')))) {

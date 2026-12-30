@@ -10,8 +10,8 @@ import { git } from './git.ts';
 import { stateDir } from './state.ts';
 
 export type Finding = { file: string; problem: string; why: string; blocks: boolean; answer?: string };
-// landed: the commit pushed to main with this work. Once main has it, the review speaks only for exactly what it read.
-export type Review = { project: string; base: string; sha: string; landed?: string; at: string; reviewer: string; files: FileChange[]; loosened: string[]; findings: Finding[] };
+// commit: who wrote the reviewed commit, when, and its subject. That survives a rebase, so it finds the same work again.
+export type Review = { project: string; sha: string; commit: string; at: string; reviewer: string; files: FileChange[]; loosened: string[]; findings: Finding[] };
 
 // More new lines than this after a review is a change of its own.
 const FIX_LINES = 150;
@@ -139,12 +139,14 @@ const ask = (root: string, base: string, sha: string, text: string): Answer => {
   }
 };
 
+const commitsIn = (root: string, range: string): string[] => git(root, 'log', '--format=%ae %at %s', range).split('\n').filter(Boolean);
+
 export const review = (root: string, project: string, base: string, sha: string): Review | null => {
   const files = changesOf(root, base, sha);
   if (!files.length) return null;
   const weaker = loosened(root, base, sha);
   const answer = ask(root, base, sha, brief(base, sha, weaker));
-  const done: Review = { project, base, sha, at: new Date().toISOString(), files, loosened: weaker, ...answer };
+  const done: Review = { project, sha, commit: commitsIn(root, `${sha}^!`)[0] ?? sha, at: new Date().toISOString(), files, loosened: weaker, ...answer };
   save(done);
   return done;
 };
@@ -169,30 +171,27 @@ const sinceReview = (root: string, reviewed: string, sha: string, file: string):
 type Change = { base: string; sha: string; files: FileChange[]; weaker: string[] };
 const changeAt = (root: string, base: string, sha: string): Change => ({ base, sha, files: changesOf(root, base, sha), weaker: loosened(root, base, sha) });
 
-const isExact = (done: Review, { files }: Change): boolean => {
+// What is different between the reviewed change and this one, a file that was left out again included.
+const differs = (done: Review, { files }: Change): FileChange[] => {
   const read = new Map(done.files.map(({ file, hash }) => [file, hash]));
-  return files.every(({ file, hash }) => read.get(file) === hash);
+  const now = new Set(files.map(({ file }) => file));
+  return [...files.filter(({ file, hash }) => read.get(file) !== hash), ...done.files.filter(({ file }) => !now.has(file))];
 };
 
-const contains = (root: string, sha: string, ancestor: string): boolean =>
-  spawnSync('git', ['merge-base', '--is-ancestor', ancestor, sha], { cwd: root }).status === 0;
-
-// Whether this is the reviewed work plus a small fix for what the review found. Other work in the same project isn't, nor
-// is what follows once the reviewed work is on main, nor a fix that weakens a check.
-const isFixed = (root: string, done: Review, { base, sha, files, weaker }: Change): boolean => {
-  if (!done.findings.length || (done.landed && contains(root, base, done.landed)) || weaker.some((line) => !done.loosened.includes(line))) return false;
-  const read = new Map(done.files.map(({ file, hash }) => [file, hash]));
-  const same = files.some(({ file, hash }) => read.get(file) === hash);
-  if (!same && !(done.base === base && contains(root, sha, done.sha))) return false;
-  const lines = files.filter(({ file, hash }) => read.get(file) !== hash)
-    .reduce((sum, { file, lines: all }) => sum + (read.has(file) ? sinceReview(root, done.sha, sha, file) ?? all : all), 0);
-  return lines <= FIX_LINES;
+// Whether this is the reviewed work plus a small fix for what the review found. The reviewed commit has to be among the
+// ones that aren't on main yet, so neither other work nor what comes after the push can borrow the review.
+const isFixed = (root: string, done: Review, change: Change): boolean => {
+  const { base, sha, weaker } = change;
+  if (!done.findings.length || weaker.some((line) => !done.loosened.includes(line))) return false;
+  if (!commitsIn(root, `${base}..${sha}`).includes(done.commit)) return false;
+  const read = new Set(done.files.map(({ file }) => file));
+  return differs(done, change).reduce((sum, { file, lines }) => sum + (read.has(file) ? sinceReview(root, done.sha, sha, file) ?? lines : lines), 0) <= FIX_LINES;
 };
 
 // The review that speaks for a change. Agents share a project's reviews, so an exact match goes before a newer one.
 const reviewOf = (root: string, project: string, change: Change): Review | undefined => {
   const all = reviewsOf(project);
-  return all.find((done) => isExact(done, change)) ?? all.find((done) => isFixed(root, done, change));
+  return all.find((done) => !differs(done, change).length) ?? all.find((done) => isFixed(root, done, change));
 };
 
 export const answer = (root: string, project: string, base: string, sha: string, number: number, text: string): Finding => {
@@ -219,11 +218,4 @@ export const missing = (root: string, project: string, base: string, sha: string
     ...open.map(({ file, problem, number }) => `${number}. ${file}: ${problem}`),
     'Fix each, or say why it isn\'t a problem: pnpm gesso answer <number> "<what you did, or why not>"',
   ].join('\n');
-};
-
-// Called when a push to main is let through. GitHub can still refuse it, so isFixed looks whether main has the commit.
-export const land = (root: string, project: string, base: string, sha: string): void => {
-  const change = changeAt(root, base, sha);
-  const done = change.files.length ? reviewOf(root, project, change) : undefined;
-  if (done) save({ ...done, landed: sha });
 };

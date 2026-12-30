@@ -7,7 +7,7 @@ import { basename, dirname, join } from 'node:path';
 import { growth, parseBaseline } from "./baseline.js";
 import { check, summary } from "./check.js";
 import { fileAt, git } from "./git.js";
-import { land, missing } from "./review.js";
+import { missing } from "./review.js";
 import { stateDir } from "./state.js";
 const BASELINE = 'eslint-suppressions.json';
 // Git sends one line per ref: <local ref> <local sha> <remote ref> <remote sha>. A deleted branch has only zeros.
@@ -72,12 +72,16 @@ const record = (entry) => {
 };
 export const checkPush = async (root, packages, { sha, ref }) => {
     const project = projectOf(root);
+    const base = baseOf(root, sha);
     if (!fileAt(root, sha, 'gesso.json')) {
-        record({ project, sha, ref, checked: false });
-        return { ok: true, text: `Push check: NOTHING was checked, ${sha.slice(0, 7)} is from before this project had gesso.json.` };
+        const left = base !== null && fileAt(root, base, 'gesso.json') !== null;
+        const reviewed = left ? checkReview(root, { sha, ref }, base) : [];
+        const allowed = reviewed.every((outcome) => outcome.ok);
+        record({ project, sha, ref, checked: false, ok: allowed });
+        const why = left ? 'removes gesso.json' : 'is from before this project had gesso.json';
+        return { ok: allowed, text: [`Push check: NOTHING was checked, ${sha.slice(0, 7)} ${why}.`, ...(reviewed.length ? [summary(reviewed)] : [])].join('\n') };
     }
     const started = Date.now();
-    const base = baseOf(root, sha);
     const copy = copyCommit(root, packages, sha);
     let outcomes;
     try {
@@ -87,8 +91,6 @@ export const checkPush = async (root, packages, { sha, ref }) => {
         rmSync(copy, { recursive: true, force: true });
     }
     const ok = outcomes.every((outcome) => outcome.ok);
-    if (ok && base !== null && isMain(ref))
-        land(root, project, base, sha);
     const noReview = process.env.GESSO_NO_REVIEW;
     record({ project, sha, tree: git(root, 'rev-parse', `${sha}^{tree}`), ref, checked: true, ok, ...(noReview ? { noReview } : {}), seconds: (Date.now() - started) / 1000, ran: outcomes.map((outcome) => ({ name: outcome.name, ok: outcome.ok })) });
     const end = ok ? '' : '\nNot pushed. Fix the lines above (`pnpm gesso fix` does what can be done by itself), commit, push again.';

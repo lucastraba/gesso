@@ -7,7 +7,7 @@ import { basename, dirname, join } from 'node:path';
 import { growth, parseBaseline } from './baseline.ts';
 import { check, summary, type Outcome } from './check.ts';
 import { fileAt, git } from './git.ts';
-import { land, missing } from './review.ts';
+import { missing } from './review.ts';
 import { stateDir } from './state.ts';
 
 export type Push = { sha: string; ref: string };
@@ -86,12 +86,16 @@ export type Verdict = { ok: boolean; text: string };
 
 export const checkPush = async (root: string, packages: string, { sha, ref }: Push): Promise<Verdict> => {
   const project = projectOf(root);
+  const base = baseOf(root, sha);
   if (!fileAt(root, sha, 'gesso.json')) {
-    record({ project, sha, ref, checked: false });
-    return { ok: true, text: `Push check: NOTHING was checked, ${sha.slice(0, 7)} is from before this project had gesso.json.` };
+    const left = base !== null && fileAt(root, base, 'gesso.json') !== null;
+    const reviewed = left ? checkReview(root, { sha, ref }, base) : [];
+    const allowed = reviewed.every((outcome) => outcome.ok);
+    record({ project, sha, ref, checked: false, ok: allowed });
+    const why = left ? 'removes gesso.json' : 'is from before this project had gesso.json';
+    return { ok: allowed, text: [`Push check: NOTHING was checked, ${sha.slice(0, 7)} ${why}.`, ...(reviewed.length ? [summary(reviewed)] : [])].join('\n') };
   }
   const started = Date.now();
-  const base = baseOf(root, sha);
   const copy = copyCommit(root, packages, sha);
   let outcomes: Outcome[];
   try {
@@ -100,7 +104,6 @@ export const checkPush = async (root: string, packages: string, { sha, ref }: Pu
     rmSync(copy, { recursive: true, force: true });
   }
   const ok = outcomes.every((outcome) => outcome.ok);
-  if (ok && base !== null && isMain(ref)) land(root, project, base, sha);
   const noReview = process.env.GESSO_NO_REVIEW;
   record({ project, sha, tree: git(root, 'rev-parse', `${sha}^{tree}`), ref, checked: true, ok, ...(noReview ? { noReview } : {}), seconds: (Date.now() - started) / 1000, ran: outcomes.map((outcome) => ({ name: outcome.name, ok: outcome.ok })) });
   const end = ok ? '' : '\nNot pushed. Fix the lines above (`pnpm gesso fix` does what can be done by itself), commit, push again.';

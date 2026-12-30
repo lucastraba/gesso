@@ -126,13 +126,14 @@ const ask = (root, base, sha, text) => {
         rmSync(copy, { recursive: true, force: true });
     }
 };
+const commitsIn = (root, range) => git(root, 'log', '--format=%ae %at %s', range).split('\n').filter(Boolean);
 export const review = (root, project, base, sha) => {
     const files = changesOf(root, base, sha);
     if (!files.length)
         return null;
     const weaker = loosened(root, base, sha);
     const answer = ask(root, base, sha, brief(base, sha, weaker));
-    const done = { project, base, sha, at: new Date().toISOString(), files, loosened: weaker, ...answer };
+    const done = { project, sha, commit: commitsIn(root, `${sha}^!`)[0] ?? sha, at: new Date().toISOString(), files, loosened: weaker, ...answer };
     save(done);
     return done;
 };
@@ -152,28 +153,27 @@ const sinceReview = (root, reviewed, sha, file) => {
     }
 };
 const changeAt = (root, base, sha) => ({ base, sha, files: changesOf(root, base, sha), weaker: loosened(root, base, sha) });
-const isExact = (done, { files }) => {
+// What is different between the reviewed change and this one, a file that was left out again included.
+const differs = (done, { files }) => {
     const read = new Map(done.files.map(({ file, hash }) => [file, hash]));
-    return files.every(({ file, hash }) => read.get(file) === hash);
+    const now = new Set(files.map(({ file }) => file));
+    return [...files.filter(({ file, hash }) => read.get(file) !== hash), ...done.files.filter(({ file }) => !now.has(file))];
 };
-const contains = (root, sha, ancestor) => spawnSync('git', ['merge-base', '--is-ancestor', ancestor, sha], { cwd: root }).status === 0;
-// Whether this is the reviewed work plus a small fix for what the review found. Other work in the same project isn't, nor
-// is what follows once the reviewed work is on main, nor a fix that weakens a check.
-const isFixed = (root, done, { base, sha, files, weaker }) => {
-    if (!done.findings.length || (done.landed && contains(root, base, done.landed)) || weaker.some((line) => !done.loosened.includes(line)))
+// Whether this is the reviewed work plus a small fix for what the review found. The reviewed commit has to be among the
+// ones that aren't on main yet, so neither other work nor what comes after the push can borrow the review.
+const isFixed = (root, done, change) => {
+    const { base, sha, weaker } = change;
+    if (!done.findings.length || weaker.some((line) => !done.loosened.includes(line)))
         return false;
-    const read = new Map(done.files.map(({ file, hash }) => [file, hash]));
-    const same = files.some(({ file, hash }) => read.get(file) === hash);
-    if (!same && !(done.base === base && contains(root, sha, done.sha)))
+    if (!commitsIn(root, `${base}..${sha}`).includes(done.commit))
         return false;
-    const lines = files.filter(({ file, hash }) => read.get(file) !== hash)
-        .reduce((sum, { file, lines: all }) => sum + (read.has(file) ? sinceReview(root, done.sha, sha, file) ?? all : all), 0);
-    return lines <= FIX_LINES;
+    const read = new Set(done.files.map(({ file }) => file));
+    return differs(done, change).reduce((sum, { file, lines }) => sum + (read.has(file) ? sinceReview(root, done.sha, sha, file) ?? lines : lines), 0) <= FIX_LINES;
 };
 // The review that speaks for a change. Agents share a project's reviews, so an exact match goes before a newer one.
 const reviewOf = (root, project, change) => {
     const all = reviewsOf(project);
-    return all.find((done) => isExact(done, change)) ?? all.find((done) => isFixed(root, done, change));
+    return all.find((done) => !differs(done, change).length) ?? all.find((done) => isFixed(root, done, change));
 };
 export const answer = (root, project, base, sha, number, text) => {
     const done = reviewOf(root, project, changeAt(root, base, sha));
@@ -204,11 +204,4 @@ export const missing = (root, project, base, sha) => {
         ...open.map(({ file, problem, number }) => `${number}. ${file}: ${problem}`),
         'Fix each, or say why it isn\'t a problem: pnpm gesso answer <number> "<what you did, or why not>"',
     ].join('\n');
-};
-// Called when a push to main is let through. GitHub can still refuse it, so isFixed looks whether main has the commit.
-export const land = (root, project, base, sha) => {
-    const change = changeAt(root, base, sha);
-    const done = change.files.length ? reviewOf(root, project, change) : undefined;
-    if (done)
-        save({ ...done, landed: sha });
 };

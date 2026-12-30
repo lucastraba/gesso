@@ -27,6 +27,7 @@ const commit = (files: Record<string, string>): string => {
 };
 // To a branch: what main asks for on top is in review.test.ts.
 const push = (sha: string) => checkPush(root, root, { sha, ref: 'refs/heads/work' });
+const pushMain = (sha: string) => checkPush(root, root, { sha, ref: 'refs/heads/main' });
 const project = (pin: string) => ({
   'gesso.json': '{ "kinds": ["node"] }',
   'eslint.config.js': `import { lint } from '${sources}/lint.ts';\nexport default lint(import.meta.dirname);\n`,
@@ -86,4 +87,23 @@ test('a broken gesso.json stops the push', async () => {
 test('deleted branches and tags are not checked', () => {
   const zeros = '0'.repeat(40);
   assert.deepEqual(parsePushes(`(delete) ${zeros} refs/heads/old ${'a'.repeat(40)}\nrefs/tags/v1 ${'b'.repeat(40)} refs/tags/v1 ${zeros}\n`), []);
+});
+
+test('main also asks for a review, and leaving gesso does not get around it', async () => {
+  const verdict = await pushMain(commit({ 'a.js': `${CLEAN}export const more = 1;\n` }));
+  assert.equal(verdict.ok, false);
+  assert.match(verdict.text, /No fresh agent/);
+  git('rm', '-q', 'gesso.json');
+  const leaving = await pushMain(commit({ 'a.js': BROKEN }));
+  assert.equal(leaving.ok, false);
+  assert.match(leaving.text, /removes gesso\.json/);
+});
+
+test('without a possible review a push goes through when it says why', async () => {
+  process.env.GESSO_NO_REVIEW = 'every model is out of quota';
+  try {
+    assert.equal((await pushMain(commit({ 'a.js': `${CLEAN}export const more = 1;\n` }))).ok, true);
+  } finally {
+    delete process.env.GESSO_NO_REVIEW;
+  }
 });
