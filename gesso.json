@@ -20,7 +20,7 @@
     {
       "name": "tests",
       "run": "node --test \"test/**/*.test.ts\"",
-      "atLeast": 30
+      "atLeast": 39
     }
   ]
 }

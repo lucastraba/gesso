@@ -31,6 +31,9 @@ export const parseConfig = (text) => {
     if (!kinds.length || strange.length)
         throw new Error(`gesso.json: kinds must be some of ${KINDS.join(', ')}`);
     const lint = (raw.lint ?? {});
+    const odd = Object.keys(lint).filter((key) => !['ignore', 'typed', 'pages'].includes(key));
+    if (odd.length)
+        throw new Error(`gesso.json: unknown lint.${odd.join(', lint.')}`);
     const tests = steps(raw.tests, 'tests').map((step) => {
         if (!Number.isInteger(step.atLeast) || step.atLeast < 1)
             throw new Error(`gesso.json: tests "${step.name}" needs atLeast, the fewest tests that must pass`);
@@ -38,7 +41,7 @@ export const parseConfig = (text) => {
     });
     return {
         kinds: kinds,
-        lint: { ignore: strings(lint.ignore, 'lint.ignore'), typed: strings(lint.typed, 'lint.typed') },
+        lint: { ignore: strings(lint.ignore, 'lint.ignore'), typed: strings(lint.typed, 'lint.typed'), pages: strings(lint.pages, 'lint.pages') },
         types: strings(raw.types, 'types'),
         tests,
         steps: steps(raw.steps, 'steps'),

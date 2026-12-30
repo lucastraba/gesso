@@ -10,7 +10,8 @@ export type TestStep = Step & { atLeast: number };
 export type Config = {
   kinds: Kind[];
   // ignore: generated or foreign files. typed: files covered by a tsconfig, which get the rules that need types.
-  lint: { ignore: string[]; typed: string[] };
+  // pages: plain <script> files, which share one scope and can't import.
+  lint: { ignore: string[]; typed: string[]; pages: string[] };
   types: string[];
   tests: TestStep[];
   steps: Step[];
@@ -41,13 +42,15 @@ export const parseConfig = (text: string): Config => {
   const strange = kinds.filter((kind) => !KINDS.includes(kind as Kind));
   if (!kinds.length || strange.length) throw new Error(`gesso.json: kinds must be some of ${KINDS.join(', ')}`);
   const lint = (raw.lint ?? {}) as Record<string, unknown>;
+  const odd = Object.keys(lint).filter((key) => !['ignore', 'typed', 'pages'].includes(key));
+  if (odd.length) throw new Error(`gesso.json: unknown lint.${odd.join(', lint.')}`);
   const tests = steps(raw.tests, 'tests').map((step) => {
     if (!Number.isInteger(step.atLeast) || (step.atLeast as number) < 1) throw new Error(`gesso.json: tests "${step.name}" needs atLeast, the fewest tests that must pass`);
     return step as TestStep;
   });
   return {
     kinds: kinds as Kind[],
-    lint: { ignore: strings(lint.ignore, 'lint.ignore'), typed: strings(lint.typed, 'lint.typed') },
+    lint: { ignore: strings(lint.ignore, 'lint.ignore'), typed: strings(lint.typed, 'lint.typed'), pages: strings(lint.pages, 'lint.pages') },
     types: strings(raw.types, 'types'),
     tests,
     steps: steps(raw.steps, 'steps') as Step[],

@@ -14,6 +14,7 @@ const plugin = {
 const SCRIPT = ['**/*.{js,mjs,cjs,ts,mts,cts}'];
 const TYPESCRIPT = ['**/*.{ts,mts,cts}'];
 const TESTS = ['**/*.{test,spec}.*', '**/test/**', '**/tests/**', '**/test.mjs'];
+const UNUSED = { argsIgnorePattern: '^_', varsIgnorePattern: '^_', caughtErrors: 'none', ignoreRestSiblings: true };
 const everywhere = {
     'gesso/no-kill-by-name': 'error',
     'gesso/no-public-bind': 'error',
@@ -25,7 +26,7 @@ const everywhere = {
     // A comment inside counts as content, so an empty catch is fine once it says why.
     'no-empty': 'error',
     'max-lines': ['error', { max: 600, skipBlankLines: true, skipComments: true }],
-    '@typescript-eslint/no-unused-vars': ['error', { argsIgnorePattern: '^_', varsIgnorePattern: '^_', caughtErrors: 'none', ignoreRestSiblings: true }],
+    '@typescript-eslint/no-unused-vars': ['error', UNUSED],
     '@eslint-community/eslint-comments/require-description': 'error',
     '@eslint-community/eslint-comments/no-unlimited-disable': 'error',
 };
@@ -40,7 +41,7 @@ const typed = {
     '@typescript-eslint/no-floating-promises': 'error',
     '@typescript-eslint/no-misused-promises': ['error', { checksVoidReturn: false }],
     '@typescript-eslint/await-thenable': 'error',
-    '@typescript-eslint/switch-exhaustiveness-check': ['error', { considerDefaultExhaustiveForUnions: false }],
+    '@typescript-eslint/switch-exhaustiveness-check': ['error', { considerDefaultExhaustiveForUnions: true }],
 };
 export const lint = (root = process.cwd()) => {
     const { kinds, lint: options } = readConfig(root);
@@ -66,6 +67,19 @@ export const lint = (root = process.cwd()) => {
                 languageOptions: { parserOptions: { projectService: true, tsconfigRootDir: root, extraFileExtensions: isVue ? ['.vue'] : [] } },
                 rules: typed,
             }] : []),
+        // What looks unused in one page script is called from another, and a const isn't there yet where a function would be.
+        ...(options.pages.length ? [{
+                name: 'gesso/pages',
+                files: options.pages,
+                languageOptions: { sourceType: 'script' },
+                rules: {
+                    '@typescript-eslint/no-unused-vars': ['error', { ...UNUSED, vars: 'local' }],
+                    '@typescript-eslint/consistent-type-imports': ['error', { disallowTypeAnnotations: false }],
+                    'func-style': 'off',
+                },
+            }] : []),
+        // Adding to a type that already exists, such as Window, only works with an interface.
+        { name: 'gesso/declarations', files: ['**/*.d.ts'], rules: { '@typescript-eslint/consistent-type-definitions': 'off' } },
         // Tests hand over half a record on purpose and grow long; what they check is checked by running them.
         {
             name: 'gesso/tests',
