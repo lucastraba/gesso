@@ -32,20 +32,21 @@ const kindsOf = (root, files) => {
         kinds.push('python');
     return kinds;
 };
-// A tsconfig that only refers to others checks nothing itself, and `tsc -p .` calls that a pass.
+// `tsc -p .` doesn't look at the projects a tsconfig refers to, and calls it a pass when there is nothing else in it.
 export const typesOf = (root, kinds) => {
     const file = join(root, 'tsconfig.json');
     if (!existsSync(file))
         return [];
-    const tsc = kinds.includes('vue') ? 'vue-tsc' : 'tsc';
     const text = readFileSync(file, 'utf8');
-    const others = /"files"\s*:\s*\[\s*\]/.test(text) ? [...text.matchAll(/"path"\s*:\s*"([^"]+)"/g)].map(([, path = '']) => path.replace(/^\.\//, '')) : [];
-    return (others.length ? others : ['.']).map((path) => `${tsc} --noEmit -p ${path}`);
+    const others = [...text.matchAll(/"path"\s*:\s*"([^"]+)"/g)].map(([, path = '']) => path.replace(/^\.\//, ''));
+    const isEmpty = /"files"\s*:\s*\[\s*\]/.test(text) && !/"include"\s*:/.test(text);
+    return [...(isEmpty ? [] : ['.']), ...others].map((path) => `${kinds.includes('vue') ? 'vue-tsc' : 'tsc'} --noEmit -p ${/\s/.test(path) ? `"${path}"` : path}`);
 };
 // What the project's own test command does today is what it may not fall below.
 const testsOf = (root) => {
-    if (!readPackage(root).scripts?.test)
-        return [];
+    const { test } = readPackage(root).scripts ?? {};
+    if (!test || test.includes('no test specified'))
+        return []; // what `npm init` writes
     const run = spawnSync('pnpm', ['-s', 'test'], { cwd: root, encoding: 'utf8', maxBuffer: 1 << 28 });
     const passed = countPassed(`${run.stdout}\n${run.stderr}`);
     if (run.status !== 0 || !passed) {
@@ -87,7 +88,7 @@ export const joinProject = (root) => {
     for (const [file, text] of started)
         write(file, text);
     if (!existsSync(join(root, 'package.json')))
-        write('package.json', `${JSON.stringify({ name: basename(root), private: true, type: 'module' }, null, 2)}\n`);
+        write('package.json', `${JSON.stringify({ name: basename(root), private: true }, null, 2)}\n`); // no type: its .js files run as they did
     if (isNew)
         symlinkSync('CLAUDE.md', join(root, 'AGENTS.md'));
     const source = process.env.GESSO_SOURCE ?? `git+https://github.com/lucastraba/gesso.git#v${readPackage(own).version}`;

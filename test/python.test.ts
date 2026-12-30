@@ -21,11 +21,12 @@ const broken = (code: string, file = 'a.py'): string[] => {
   return [...run.stdout.matchAll(/: ([A-Z]+\d+) /g)].map(([, rule = '']) => rule);
 };
 
-test('a server on every address, a name that does not exist and a stale exception are stopped', () => {
+test('a server on every address, a name that does not exist and an exception for everything are stopped', () => {
   assert.deepEqual(broken('def main(server):\n    server.bind(("0.0.0.0", 80))\n'), ['S104']);
   assert.deepEqual(broken('def main(server):\n    server.bind(("127.0.0.1", 80))\n'), []);
   assert.deepEqual(broken('print(total)\n'), ['F821']);
-  assert.deepEqual(broken('total = 1  # noqa: F821\n'), ['RUF100']);
+  assert.deepEqual(broken('print(total)  # noqa\n'), ['PGH004']);
+  assert.deepEqual(broken('print(1)  # noqa: T201\n'), []);
 });
 
 test('foreign files are left alone', () => {

@@ -58,6 +58,19 @@ test('an existing project keeps its own prepare step', () => {
   assert.match(said, /"pnpm check" was "tsc && \.\/more\.sh"/);
 });
 
+test('a project without a package.json keeps running its .js files as it did', () => {
+  write('engine.js', 'module.exports = 1;\n');
+  joinProject(root);
+  assert.equal(JSON.parse(read('package.json')).type, undefined);
+  assert.ok(existsSync(join(root, 'eslint.config.mjs')));
+});
+
+test('the test script that npm init writes is no test', () => {
+  write('package.json', '{ "name": "old", "scripts": { "test": "echo \\"Error: no test specified\\" && exit 1" } }');
+  joinProject(root);
+  assert.deepEqual(JSON.parse(read('gesso.json')).tests, []);
+});
+
 test("a project's own lint config or hook is never written over", () => {
   write('package.json', '{ "name": "old" }');
   write('eslint.config.js', 'export default [mine];\n');
@@ -101,4 +114,6 @@ test('a tsconfig that only refers to others is followed, because by itself it ch
   assert.deepEqual(typesOf(root, ['node']), ['tsc --noEmit -p .']);
   write('tsconfig.json', '{\n  "files": [],\n  "references": [{ "path": "./tsconfig.app.json" }, { "path": "./tsconfig.node.json" }]\n}\n');
   assert.deepEqual(typesOf(root, ['vue']), ['vue-tsc --noEmit -p tsconfig.app.json', 'vue-tsc --noEmit -p tsconfig.node.json']);
+  write('tsconfig.json', '{ "files": [], "include": ["src"], "references": [{ "path": "./my lib" }] }');
+  assert.deepEqual(typesOf(root, ['node']), ['tsc --noEmit -p .', 'tsc --noEmit -p "my lib"']);
 });
