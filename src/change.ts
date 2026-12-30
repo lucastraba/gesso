@@ -24,7 +24,7 @@ export const changesOf = (root: string, base: string, sha: string): FileChange[]
 };
 
 const GATE = /(^|\/)(gesso\.json|eslint\.config\.[a-z]+|tsconfig[^/]*\.json|vitest\.config\.[a-z]+)$|(^|\/)\.githooks\//;
-const TEST = /\.(test|spec)\.[a-z]+$|(^|\/)(test\.mjs|test_[^/]*\.py)$/;
+const TEST = /\.(test|spec)\.[a-z]+$|(^|\/)(test\.(mjs|ts)|test_[^/]*\.py)$/;
 
 // gesso.json, compared by meaning: raising the number of tests that must pass is what adding tests asks for.
 const changedConfig = (root: string, base: string, sha: string): string[] => {

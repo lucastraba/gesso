@@ -123,6 +123,14 @@ test('what makes the checks weaker is listed for the reviewer', () => {
   for (const expected of [/gesso\.json was changed/, /a\.test\.js was deleted/, /b\.test\.js: 1 new test/, /eqeqeq went from 0 to 2/]) assert.match(found, expected);
 });
 
+test('a deleted test.mjs or test.ts held tests, and latest.ts did not', () => {
+  commit({ 'test.mjs': 'one();\n', 'test.ts': 'two();\n', 'latest.ts': 'three();\n' });
+  const with3 = git('rev-parse', 'HEAD');
+  git('rm', '-q', 'test.mjs', 'test.ts', 'latest.ts');
+  commit({ 'a.js': 'stop();\n' });
+  assert.deepEqual(loosened(root, with3, git('rev-parse', 'HEAD')), ['test.mjs was deleted: it holds tests', 'test.ts was deleted: it holds tests']);
+});
+
 // The first review of the review found the next five.
 test('after a push the review is spent: an unrelated small change is not a fix', () => {
   commit({ 'a.js': 'stop();\n' });
