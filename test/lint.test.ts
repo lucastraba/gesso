@@ -76,3 +76,8 @@ test('a Vue template may break its lines anywhere, and still has to be right', a
 test('tsx files are checked too', async () => {
   assert.deepEqual(await broken('src/a.tsx', 'export const Row = (item: any) => <p>{item.name}</p>;\n'), ['@typescript-eslint/no-explicit-any']);
 });
+
+test('a type may come through import(), and a plain import of only a type says so', async () => {
+  assert.deepEqual(await broken('src/a.ts', "export type Beat = import('./state.ts').Beat;\n"), []);
+  assert.deepEqual(await broken('src/a.ts', "import { Beat } from './state.ts';\nexport const name = (beat: Beat) => beat.name;\n"), ['@typescript-eslint/consistent-type-imports']);
+});

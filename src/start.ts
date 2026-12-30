@@ -56,7 +56,13 @@ export const typesOf = (root: string, kinds: string[]): string[] => {
   }, undefined, undefined, vueFiles);
   const others = (parsed?.projectReferences ?? []).map(({ path }) => relative(root, path));
   const paths = [...(parsed?.fileNames.length || !others.length ? ['.'] : []), ...others];
-  return paths.map((path) => `${kinds.includes('vue') ? 'vue-tsc' : 'tsc'} --noEmit -p ${shellWord(path)}`);
+  const checker = kinds.includes('vue') ? 'vue-tsc' : 'tsc';
+  return paths.map((path) => {
+    // A workspace may have it only where it is used, and a check finds just the root's programs by name.
+    const own = join(path, 'node_modules/.bin', checker);
+    const isOnlyThere = !existsSync(join(root, 'node_modules/.bin', checker)) && existsSync(join(root, own));
+    return `${isOnlyThere ? shellWord(own) : checker} --noEmit -p ${shellWord(path)}`;
+  });
 };
 
 // What the project's own test command does today is what it may not fall below.

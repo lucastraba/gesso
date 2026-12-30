@@ -135,4 +135,9 @@ test('a project with .vue files gets the Vue rules, wherever vue itself is liste
   write('apps/web/App.vue', '<template><p /></template>\n');
   joinProject(root);
   assert.deepEqual(JSON.parse(read('gesso.json')).kinds, ['vue']);
+  write('tsconfig.json', '{ "files": [], "references": [{ "path": "./apps/web" }] }');
+  assert.deepEqual(typesOf(root, ['vue']), ['vue-tsc --noEmit -p apps/web']);
+  mkdirSync(join(root, 'apps/web/node_modules/.bin'), { recursive: true });
+  write('apps/web/node_modules/.bin/vue-tsc', '');
+  assert.deepEqual(typesOf(root, ['vue']), ['apps/web/node_modules/.bin/vue-tsc --noEmit -p apps/web']);
 });
