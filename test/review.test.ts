@@ -235,7 +235,7 @@ test('a fix may bring a test, and raise the count with it', () => {
   read();
   commit({ ...config(['node', 'python'], 11), 'a.test.js': 'test(); test();\n' });
   assert.equal(problem(), null);
-  commit(config(['node'], 11));
+  commit(config(['vue'], 11));
   assert.match(problem() ?? '', /No fresh agent/);
 });
 
@@ -257,6 +257,12 @@ test('a test script that changed is pointed out, a new script is not', () => {
   git('checkout', '-q', '-B', 'work');
   commit({ 'package.json': '{ "scripts": { "test": "node --test one.test.js", "start": "node ." } }' });
   assert.deepEqual(loosened(root, base(), git('rev-parse', 'HEAD')), ['package.json: the script "test" is now node --test one.test.js']);
+});
+
+test('every way to skip a test is seen', () => {
+  const ways = ["it.skipIf(slow)('x')", "test('x', {skip:true})", '@unittest.skip("later")', '@pytest.mark.skipif(True)', "describe.only('x')"];
+  commit({ 'b.test.js': `${ways.join('\n')}\n` });
+  assert.match(loosened(root, base(), git('rev-parse', 'HEAD')).join(), /5 new test/);
 });
 
 test('a built file counts when its source did not change', () => {

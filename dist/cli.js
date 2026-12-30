@@ -30,6 +30,8 @@ const main = async () => {
         return ok ? 0 : 1;
     }
     if (command === 'review') {
+        // The push compares with main as GitHub has it. Offline, the last known one has to do.
+        spawnSync('git', ['fetch', '-q', 'origin'], { cwd: root, timeout: 30_000 });
         const sha = git(root, 'rev-parse', 'HEAD');
         const base = baseOf(root, sha);
         if (git(root, 'status', '--porcelain', '--untracked-files=no'))

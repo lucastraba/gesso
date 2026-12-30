@@ -60,7 +60,7 @@ export const loosened = (root: string, base: string, sha: string): string[] => {
     if (status === 'D' || PROSE.test(file)) continue;
     const added = changedLines(git(root, 'diff', '--no-renames', base, sha, '--', file)).filter((text) => text.startsWith('+'));
     const silenced = added.filter((text) => /(eslint|oxlint)-disable|@ts-(expect-error|ignore|nocheck)|# (noqa|type: ignore)/.test(text));
-    const skipped = added.filter((text) => /\b(test|it|describe)\.(skip|only|todo)\b|\bskip: |pytest\.mark\.skip/.test(text));
+    const skipped = added.filter((text) => /\b(test|it|describe|suite)\.(skip|only|todo|skipIf|runIf)\b|\bskip\s*:|(unittest|mark)\.(skip|xfail)/.test(text));
     if (silenced.length) found.push(`${file}: ${silenced.length} new comment(s) that silence a rule (${hashOf(silenced).slice(0, 7)})`);
     if (skipped.length) found.push(`${file}: ${skipped.length} new test(s) skipped or singled out (${hashOf(skipped).slice(0, 7)})`);
   }
