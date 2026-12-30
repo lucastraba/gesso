@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-labelledby="title desc">
+  <title id="title">gesso logo</title>
+  <desc id="desc">A flat brush painting a check mark in white gesso.</desc>
+  <clipPath id="tile"><rect width="64" height="64" rx="14"/></clipPath>
+  <rect width="64" height="64" rx="14" fill="#4E3B28"/>
+  <g clip-path="url(#tile)">
+    <path d="M12.8 33.2 24.5 45" stroke="#F8F4EA" stroke-width="14" stroke-linecap="round"/>
+    <g transform="translate(24.5 45) rotate(-47)">
+      <circle r="7" fill="#F8F4EA"/>
+      <path d="M0-7H25V7H0Z" fill="#F8F4EA"/>
+      <path d="M28-7H31C35.5-7 35.5-3.1 40-3.1H90V3.1H40C35.5 3.1 35.5 7 31 7H28Z" fill="#CBA874"/>
+      <path d="M25-7H28V7H25Z" fill="#9A7746"/>
+    </g>
+  </g>
+</svg>

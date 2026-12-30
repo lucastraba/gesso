@@ -1,4 +1,8 @@
-# gesso
+<p align="center">
+  <img src="assets/logo.svg" alt="gesso logo" width="112" height="112">
+</p>
+
+<h1 align="center">gesso</h1>
 
 One set of checks for all of my projects, so that a mistake caught in one is caught in every other, and a new project starts with all of it. Named after the ground a canvas gets before any paint. It is made for how I work with coding agents: use what helps you, but expect it to change without notice.
 
