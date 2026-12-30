@@ -83,7 +83,7 @@ const start = (program: string, args: string[], { repo, text }: Room): string =>
   const path = program.includes('/') ? program : find(program);
   if (!path) throw new Error(`${program} isn't installed here`);
   const run = spawnSync(path, args, { cwd: repo, input: text, encoding: 'utf8', timeout: 900_000, maxBuffer: 1 << 28 });
-  if (run.status !== 0) throw new Error((run.error?.message ?? (run.stderr || run.stdout)).trim().slice(-400) || `exit ${run.status}`);
+  if (run.status !== 0) throw new Error([run.stderr || run.stdout, run.error?.message].filter(Boolean).join('\n').trim().slice(-400) || `exit ${run.status}`);
   return run.stdout;
 };
 
