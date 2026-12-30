@@ -72,6 +72,12 @@ test('the test script that npm init writes is no test', () => {
   assert.deepEqual(JSON.parse(read('gesso.json')).tests, []);
 });
 
+test('a pnpm version that is already pinned stays', () => {
+  write('package.json', '{ "name": "old", "packageManager": "pnpm@10.20.0" }');
+  joinProject(root);
+  assert.equal(JSON.parse(read('package.json')).packageManager, 'pnpm@10.20.0');
+});
+
 test("a project's own lint config or hook is never written over", () => {
   write('package.json', '{ "name": "old" }');
   write('eslint.config.js', 'export default [mine];\n');

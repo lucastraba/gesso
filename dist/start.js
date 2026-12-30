@@ -65,6 +65,7 @@ const pnpm = (root, ...args) => {
     const run = spawnSync('pnpm', args, { cwd: root, encoding: 'utf8' });
     if (run.status !== 0)
         throw new Error(`pnpm ${args.join(' ')} failed:\n${`${run.stdout}\n${run.stderr}`.trim().slice(-1500)}`);
+    return run.stdout.trim();
 };
 // What a project already has of its own is for whoever joins it to keep or drop, so nothing is touched before that is settled.
 const inTheWay = (root) => {
@@ -122,7 +123,7 @@ export const joinProject = (root) => {
     placeHook(root);
     const settings = readPackage(root);
     // The version that wrote the lockfile, so that every machine installs with the same one.
-    settings.packageManager ??= `pnpm@${spawnSync('pnpm', ['--version'], { cwd: root, encoding: 'utf8' }).stdout.trim()}`;
+    settings.packageManager ??= `pnpm@${pnpm(root, '--version')}`;
     const old = settings.scripts?.check;
     const prepare = settings.scripts?.prepare;
     settings.scripts = { ...settings.scripts, prepare: prepare ? `(git config core.hooksPath .githooks || true) && ${prepare}` : 'git config core.hooksPath .githooks || true', check: 'gesso check' };
