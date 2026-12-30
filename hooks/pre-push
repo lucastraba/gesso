@@ -1,0 +1,13 @@
+#!/bin/sh
+# Lint, types and the baseline for the commits being pushed. What it does and why: gesso, src/push.ts
+root=$(git rev-parse --show-toplevel)
+main=$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")
+# A worktree without packages borrows the main checkout's, if both lock the same versions.
+for packages in "$root" "$main"; do
+  cli="$packages/node_modules/gesso/dist/cli.js"
+  if [ -f "$cli" ] && cmp -s "$root/pnpm-lock.yaml" "$packages/pnpm-lock.yaml"; then
+    GESSO_PACKAGES="$packages" exec node "$cli" push
+  fi
+done
+echo "Not pushed: the push check isn't installed here. Run pnpm install and push again." >&2
+exit 1

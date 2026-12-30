@@ -1,0 +1,4 @@
+#!/bin/sh
+# gesso's own push check runs from its source; the projects get hooks/pre-push.
+root=$(git rev-parse --show-toplevel)
+exec node "$root/src/cli.ts" push

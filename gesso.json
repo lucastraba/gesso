@@ -1,0 +1,26 @@
+{
+  "kinds": [
+    "node"
+  ],
+  "lint": {
+    "typed": [
+      "src/**/*.ts"
+    ]
+  },
+  "types": [
+    "tsc --noEmit -p ."
+  ],
+  "steps": [
+    {
+      "name": "dist is current",
+      "run": "node scripts/dist-is-current.ts"
+    }
+  ],
+  "tests": [
+    {
+      "name": "tests",
+      "run": "node --test \"test/**/*.test.ts\"",
+      "atLeast": 30
+    }
+  ]
+}

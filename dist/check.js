@@ -1,0 +1,56 @@
+// One check for every project: lint, types, the baseline, the project's own steps, and the tests, counted.
+import { spawn } from 'node:child_process';
+import { createRequire } from 'node:module';
+import { delimiter, dirname, join } from 'node:path';
+import { readConfig } from "./config.js";
+import { countPassed } from "./count.js";
+const eslintBin = join(dirname(createRequire(import.meta.url).resolve('eslint/package.json')), 'bin/eslint.js');
+const run = (name, command, root, shell = false) => new Promise((resolve) => {
+    const started = Date.now();
+    const [program = '', ...args] = command;
+    const child = spawn(program, args, {
+        cwd: root,
+        shell,
+        stdio: ['ignore', 'pipe', 'pipe'],
+        env: { ...process.env, FORCE_COLOR: '0', NO_COLOR: '1', PATH: `${join(root, 'node_modules/.bin')}${delimiter}${process.env.PATH}` },
+    });
+    let output = '';
+    const collect = (chunk) => { output += chunk.toString(); };
+    child.stdout.on('data', collect);
+    child.stderr.on('data', collect);
+    const finish = (ok) => resolve({ name, ok, seconds: (Date.now() - started) / 1000, output });
+    child.on('error', (error) => { output += error.message; finish(false); });
+    child.on('close', (code) => finish(code === 0));
+});
+export const lintArgs = (...extra) => [process.execPath, eslintBin, '.', ...extra];
+// quick: what a push waits for. The tests and the project's own steps run in the full check.
+export const check = async (root, quick) => {
+    const config = readConfig(root);
+    const outcomes = await Promise.all([
+        run('lint', lintArgs(), root),
+        ...config.types.map((command) => run(`types (${command})`, [command], root, true)),
+    ]);
+    if (quick)
+        return outcomes;
+    for (const step of config.steps)
+        outcomes.push(await run(step.name, [step.run], root, true));
+    for (const step of config.tests) {
+        const outcome = await run(step.name, [step.run], root, true);
+        const passed = countPassed(outcome.output);
+        const tooFew = passed === null || passed < step.atLeast;
+        if (outcome.ok && tooFew) {
+            outcome.ok = false;
+            outcome.output += passed === null
+                ? '\nThe command succeeded, but no test count could be read from it. Did any test run?'
+                : `\nOnly ${passed} tests passed, and gesso.json expects at least ${step.atLeast}. Did a suite stop running?`;
+        }
+        outcomes.push({ ...outcome, passed: passed ?? 0 });
+    }
+    return outcomes;
+};
+export const summary = (outcomes) => {
+    const failed = outcomes.filter((outcome) => !outcome.ok);
+    const details = failed.map(({ name, output }) => `\n✗ ${name}\n${output.trim().split('\n').slice(-40).join('\n')}\n`);
+    const line = outcomes.map(({ name, ok, passed, seconds }) => `${name} ${ok ? 'ok' : 'FAILED'}${passed === undefined ? '' : `, ${passed} passed`} (${seconds.toFixed(1)} s)`);
+    return [...details, line.join('; ') || 'nothing to check'].join('\n');
+};

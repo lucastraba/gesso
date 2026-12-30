@@ -1,0 +1,88 @@
+// Real repositories: a bare remote, a clone, and pushes checked the way the hook does it.
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { after, beforeEach, test } from 'node:test';
+import { checkPush, parsePushes } from '../src/push.ts';
+
+const world = mkdtempSync(join(tmpdir(), 'gesso-test-'));
+process.env.GESSO_STATE = join(world, 'state');
+after(() => rmSync(world, { recursive: true, force: true }));
+
+const sources = join(import.meta.dirname, '../src');
+const CLEAN = 'export const same = (a, b) => a === b;\n';
+const BROKEN = 'export const same = (a, b) => a == b;\n';
+let root = '';
+let made = 0;
+
+const git = (...args: string[]) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...args], { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+const write = (file: string, text: string) => writeFileSync(join(root, file), text);
+const commit = (files: Record<string, string>): string => {
+  for (const [file, text] of Object.entries(files)) write(file, text);
+  git('add', '.');
+  git('commit', '-qm', 'change');
+  return git('rev-parse', 'HEAD');
+};
+const push = (sha: string) => checkPush(root, root, { sha, ref: 'refs/heads/main' });
+const project = (pin: string) => ({
+  'gesso.json': '{ "kinds": ["node"] }',
+  'eslint.config.js': `import { lint } from '${sources}/lint.ts';\nexport default lint(import.meta.dirname);\n`,
+  'package.json': JSON.stringify({ name: 'p', type: 'module', devDependencies: { gesso: pin } }),
+});
+const recorded = (count: number) => JSON.stringify({ 'a.js': { eqeqeq: { count } } });
+
+beforeEach(() => {
+  made += 1;
+  root = join(world, `project-${made}`);
+  mkdirSync(root);
+  execFileSync('git', ['init', '-q', '--bare', '-b', 'main', `${root}.git`]);
+  git('init', '-q', '-b', 'main');
+  git('remote', 'add', 'origin', `${root}.git`);
+  commit({ ...project('v1'), 'a.js': CLEAN });
+  git('push', '-q', 'origin', 'main');
+});
+
+test('a clean commit goes through, a broken one is stopped and says why', async () => {
+  assert.equal((await push(git('rev-parse', 'HEAD'))).ok, true);
+  const verdict = await push(commit({ 'a.js': BROKEN }));
+  assert.equal(verdict.ok, false);
+  assert.match(verdict.text, /eqeqeq/);
+});
+
+test('an uncommitted fix does not hide a broken commit', async () => {
+  const sha = commit({ 'a.js': BROKEN });
+  write('a.js', CLEAN);
+  assert.equal((await push(sha)).ok, false);
+});
+
+test("somebody else's broken edit does not stop a clean commit", async () => {
+  const sha = git('rev-parse', 'HEAD');
+  write('a.js', BROKEN);
+  assert.equal((await push(sha)).ok, true);
+});
+
+test('recording a new mistake in the baseline is stopped, unless a new gesso version found it', async () => {
+  const hidden = commit({ 'a.js': BROKEN, 'eslint-suppressions.json': recorded(1) });
+  const verdict = await push(hidden);
+  assert.equal(verdict.ok, false);
+  assert.match(verdict.text, /0 before, 1 now/);
+  assert.equal((await push(commit(project('v2')))).ok, true);
+});
+
+test('a commit from before the project joined is let through, and says nothing was checked', async () => {
+  git('rm', '-q', 'gesso.json');
+  const verdict = await push(commit({ 'a.js': BROKEN }));
+  assert.equal(verdict.ok, true);
+  assert.match(verdict.text, /NOTHING was checked/);
+});
+
+test('a broken gesso.json stops the push', async () => {
+  await assert.rejects(push(commit({ 'gesso.json': '{ "kind": ["node"] }' })), /unknown kind/);
+});
+
+test('deleted branches and tags are not checked', () => {
+  const zeros = '0'.repeat(40);
+  assert.deepEqual(parsePushes(`(delete) ${zeros} refs/heads/old ${'a'.repeat(40)}\nrefs/tags/v1 ${'b'.repeat(40)} refs/tags/v1 ${zeros}\n`), []);
+});

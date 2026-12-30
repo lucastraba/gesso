@@ -1,0 +1,76 @@
+// The shared lint rules. A project's eslint.config.js is two lines: import { lint } from 'gesso/lint'; export default lint();
+// Every rule is an error. What a project already breaks when a rule arrives is counted in eslint-suppressions.json, and
+// those counts only go down (baseline.ts).
+import comments from '@eslint-community/eslint-plugin-eslint-comments';
+import vue from 'eslint-plugin-vue';
+import tseslint from 'typescript-eslint';
+import { readConfig } from "./config.js";
+import { noKillByName } from "./rules/no-kill-by-name.js";
+import { noPublicBind } from "./rules/no-public-bind.js";
+const plugin = {
+    meta: { name: 'gesso' },
+    rules: { 'no-kill-by-name': noKillByName, 'no-public-bind': noPublicBind },
+};
+const SCRIPT = ['**/*.{js,mjs,cjs,ts,mts,cts}'];
+const TYPESCRIPT = ['**/*.{ts,mts,cts}'];
+const TESTS = ['**/*.{test,spec}.*', '**/test/**', '**/tests/**', '**/test.mjs'];
+const everywhere = {
+    'gesso/no-kill-by-name': 'error',
+    'gesso/no-public-bind': 'error',
+    eqeqeq: ['error', 'always', { null: 'ignore' }],
+    'no-var': 'error',
+    'prefer-const': 'error',
+    'func-style': ['error', 'expression'],
+    'prefer-arrow-callback': 'error',
+    // A comment inside counts as content, so an empty catch is fine once it says why.
+    'no-empty': 'error',
+    'max-lines': ['error', { max: 600, skipBlankLines: true, skipComments: true }],
+    '@typescript-eslint/no-unused-vars': ['error', { argsIgnorePattern: '^_', varsIgnorePattern: '^_', caughtErrors: 'none', ignoreRestSiblings: true }],
+    '@eslint-community/eslint-comments/require-description': 'error',
+    '@eslint-community/eslint-comments/no-unlimited-disable': 'error',
+};
+const typescript = {
+    '@typescript-eslint/no-explicit-any': 'error',
+    '@typescript-eslint/no-non-null-assertion': 'error',
+    '@typescript-eslint/consistent-type-imports': 'error',
+    '@typescript-eslint/consistent-type-definitions': ['error', 'type'],
+    '@typescript-eslint/ban-ts-comment': ['error', { 'ts-expect-error': 'allow-with-description', 'ts-ignore': true, 'ts-nocheck': true }],
+};
+const typed = {
+    '@typescript-eslint/no-floating-promises': 'error',
+    '@typescript-eslint/no-misused-promises': ['error', { checksVoidReturn: false }],
+    '@typescript-eslint/await-thenable': 'error',
+    '@typescript-eslint/switch-exhaustiveness-check': ['error', { considerDefaultExhaustiveForUnions: false }],
+};
+export const lint = (root = process.cwd()) => {
+    const { kinds, lint: options } = readConfig(root);
+    const parser = tseslint.parser;
+    const plugins = {
+        gesso: plugin,
+        '@typescript-eslint': tseslint.plugin,
+        '@eslint-community/eslint-comments': comments,
+    };
+    const isVue = kinds.includes('vue');
+    const script = isVue ? [...SCRIPT, '**/*.vue'] : SCRIPT;
+    return [
+        { name: 'gesso/ignores', ignores: ['**/dist/**', '**/.*/**', ...options.ignore] },
+        { name: 'gesso/comments', linterOptions: { reportUnusedDisableDirectives: 'error' } },
+        ...(isVue ? vue.configs['flat/recommended'] : []),
+        ...(isVue ? [{ name: 'gesso/vue-script', files: ['**/*.vue'], languageOptions: { parserOptions: { parser } } }] : []),
+        { name: 'gesso/parser', files: SCRIPT, languageOptions: { parser } },
+        { name: 'gesso/everywhere', files: script, plugins, rules: everywhere },
+        { name: 'gesso/typescript', files: isVue ? [...TYPESCRIPT, '**/*.vue'] : TYPESCRIPT, rules: typescript },
+        ...(options.typed.length ? [{
+                name: 'gesso/typed',
+                files: options.typed,
+                languageOptions: { parserOptions: { projectService: true, tsconfigRootDir: root, extraFileExtensions: isVue ? ['.vue'] : [] } },
+                rules: typed,
+            }] : []),
+        // Tests hand over half a record on purpose and grow long; what they check is checked by running them.
+        {
+            name: 'gesso/tests',
+            files: TESTS,
+            rules: { 'max-lines': 'off', '@typescript-eslint/no-explicit-any': 'off', '@typescript-eslint/no-non-null-assertion': 'off' },
+        },
+    ];
+};

@@ -1,0 +1,58 @@
+// gesso.json, the one file that says what a project is. Projects differ by kind and by what they run, never by how strict.
+import { existsSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+
+const KINDS = ['node', 'vue', 'python'] as const;
+export type Kind = (typeof KINDS)[number];
+export type Step = { name: string; run: string };
+// atLeast: fewer passing tests than this fails, so a suite that quietly stops running is noticed.
+export type TestStep = Step & { atLeast: number };
+export type Config = {
+  kinds: Kind[];
+  // ignore: generated or foreign files. typed: files covered by a tsconfig, which get the rules that need types.
+  lint: { ignore: string[]; typed: string[] };
+  types: string[];
+  tests: TestStep[];
+  steps: Step[];
+};
+
+const KEYS = new Set(['$schema', 'kinds', 'lint', 'types', 'tests', 'steps']);
+
+const strings = (value: unknown, where: string): string[] => {
+  if (value === undefined) return [];
+  if (!Array.isArray(value) || value.some((item) => typeof item !== 'string')) throw new Error(`gesso.json: ${where} must be a list of strings`);
+  return value as string[];
+};
+
+const steps = (value: unknown, where: string): Record<string, unknown>[] => {
+  if (value === undefined) return [];
+  if (!Array.isArray(value)) throw new Error(`gesso.json: ${where} must be a list`);
+  for (const item of value) {
+    if (typeof item?.name !== 'string' || typeof item?.run !== 'string') throw new Error(`gesso.json: every entry in ${where} needs a name and a run`);
+  }
+  return value;
+};
+
+export const parseConfig = (text: string): Config => {
+  const raw = JSON.parse(text) as Record<string, unknown>;
+  const unknown = Object.keys(raw).filter((key) => !KEYS.has(key));
+  if (unknown.length) throw new Error(`gesso.json: unknown ${unknown.join(', ')}`);
+  const kinds = strings(raw.kinds, 'kinds');
+  const strange = kinds.filter((kind) => !KINDS.includes(kind as Kind));
+  if (!kinds.length || strange.length) throw new Error(`gesso.json: kinds must be some of ${KINDS.join(', ')}`);
+  const lint = (raw.lint ?? {}) as Record<string, unknown>;
+  const tests = steps(raw.tests, 'tests').map((step) => {
+    if (!Number.isInteger(step.atLeast) || (step.atLeast as number) < 1) throw new Error(`gesso.json: tests "${step.name}" needs atLeast, the fewest tests that must pass`);
+    return step as TestStep;
+  });
+  return {
+    kinds: kinds as Kind[],
+    lint: { ignore: strings(lint.ignore, 'lint.ignore'), typed: strings(lint.typed, 'lint.typed') },
+    types: strings(raw.types, 'types'),
+    tests,
+    steps: steps(raw.steps, 'steps') as Step[],
+  };
+};
+
+export const hasConfig = (root: string): boolean => existsSync(join(root, 'gesso.json'));
+export const readConfig = (root: string): Config => parseConfig(readFileSync(join(root, 'gesso.json'), 'utf8'));
