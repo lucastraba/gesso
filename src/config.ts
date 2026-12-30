@@ -8,6 +8,8 @@ export type Kind = (typeof KINDS)[number];
 export type Step = { name: string; run: string; quick?: boolean };
 // atLeast: fewer passing tests than this fails, so a suite that quietly stops running is noticed.
 export type TestStep = Step & { atLeast: number };
+// say: a sentence for whoever pushes a change to one of these files, about something no check can do.
+export type Reminder = { files: string[]; say: string };
 export type Config = {
   kinds: Kind[];
   // ignore: generated or foreign files. typed: files covered by a tsconfig, which get the rules that need types.
@@ -18,9 +20,10 @@ export type Config = {
   steps: Step[];
   // Other projects of the same owner whose code this one loads from ~/repos/<name>. The full check puts them there.
   needs: string[];
+  reminders: Reminder[];
 };
 
-const KEYS = new Set(['$schema', 'kinds', 'lint', 'types', 'tests', 'steps', 'needs']);
+const KEYS = new Set(['$schema', 'kinds', 'lint', 'types', 'tests', 'steps', 'needs', 'reminders']);
 
 const strings = (value: unknown, where: string): string[] => {
   if (value === undefined) return [];
@@ -36,6 +39,19 @@ const steps = (value: unknown, where: string): Record<string, unknown>[] => {
     if (item.quick !== undefined && typeof item.quick !== 'boolean') throw new Error(`gesso.json: quick in ${where} must be true or false`);
   }
   return value;
+};
+
+const reminders = (value: unknown): Reminder[] => {
+  if (value === undefined) return [];
+  if (!Array.isArray(value)) throw new Error('gesso.json: reminders must be a list');
+  return value.map((item: Record<string, unknown> | null) => {
+    const { files, say, ...rest } = item ?? {};
+    const odd = Object.keys(rest);
+    if (odd.length) throw new Error(`gesso.json: unknown ${odd.join(', ')} in reminders`);
+    const patterns = strings(files, 'files in reminders');
+    if (!patterns.length || typeof say !== 'string' || !say.trim()) throw new Error('gesso.json: every entry in reminders needs files and a say');
+    return { files: patterns, say };
+  });
 };
 
 export const parseConfig = (text: string): Config => {
@@ -60,6 +76,7 @@ export const parseConfig = (text: string): Config => {
     tests,
     steps: steps(raw.steps, 'steps') as Step[],
     needs: strings(raw.needs, 'needs'),
+    reminders: reminders(raw.reminders),
   };
 };
 

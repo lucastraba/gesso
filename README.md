@@ -42,6 +42,7 @@ A project joins with a pinned version of this repo, a `gesso.json` that says wha
 | `tests` | each with `name`, `run` and `atLeast`, the fewest tests that must pass |
 | `steps` | anything else the full check should run; with `"quick": true` a push waits for it too |
 | `needs` | other projects this one loads code from, at `~/repos/<name>` |
+| `reminders` | each with `files` (patterns such as `src/prompts/**`) and `say`: a push that changes one of the files prints the sentence and goes on. For what no check can do, such as tests that cost money or whose result varies |
 
 ## A project with its own ESLint rules
 

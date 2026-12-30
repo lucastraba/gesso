@@ -2,7 +2,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 const KINDS = ['node', 'vue', 'python'];
-const KEYS = new Set(['$schema', 'kinds', 'lint', 'types', 'tests', 'steps', 'needs']);
+const KEYS = new Set(['$schema', 'kinds', 'lint', 'types', 'tests', 'steps', 'needs', 'reminders']);
 const strings = (value, where) => {
     if (value === undefined)
         return [];
@@ -22,6 +22,22 @@ const steps = (value, where) => {
             throw new Error(`gesso.json: quick in ${where} must be true or false`);
     }
     return value;
+};
+const reminders = (value) => {
+    if (value === undefined)
+        return [];
+    if (!Array.isArray(value))
+        throw new Error('gesso.json: reminders must be a list');
+    return value.map((item) => {
+        const { files, say, ...rest } = item ?? {};
+        const odd = Object.keys(rest);
+        if (odd.length)
+            throw new Error(`gesso.json: unknown ${odd.join(', ')} in reminders`);
+        const patterns = strings(files, 'files in reminders');
+        if (!patterns.length || typeof say !== 'string' || !say.trim())
+            throw new Error('gesso.json: every entry in reminders needs files and a say');
+        return { files: patterns, say };
+    });
 };
 export const parseConfig = (text) => {
     const raw = JSON.parse(text);
@@ -50,6 +66,7 @@ export const parseConfig = (text) => {
         tests,
         steps: steps(raw.steps, 'steps'),
         needs: strings(raw.needs, 'needs'),
+        reminders: reminders(raw.reminders),
     };
 };
 export const hasConfig = (root) => existsSync(join(root, 'gesso.json'));

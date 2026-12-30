@@ -169,3 +169,27 @@ test('a step that calls pnpm leaves the borrowed packages alone', async () => {
   assert.equal(verdict.ok, true, verdict.text);
   assert.equal(readFileSync(join(root, state), 'utf8'), before);
 });
+
+test('a push that changes the named files prints the reminder and is not stopped by it', async () => {
+  const reminders = [{ files: ['prompts/**', 'voice.md'], say: 'Run the paid tests of her voice.' }, { files: ['db.sql'], say: 'Try it on a copy.' }];
+  mkdirSync(join(root, 'prompts/night'), { recursive: true });
+  const base = commit({ 'gesso.json': JSON.stringify({ kinds: ['node'], reminders }), 'prompts/night/dream.txt': 'one\n', 'voice.md': 'one\n' });
+  git('push', '-q', 'origin', 'HEAD:main');
+  const verdict = await push(commit({ 'prompts/night/dream.txt': 'two\n', 'voice.md': 'two\n' }));
+  assert.equal(verdict.ok, true, verdict.text);
+  assert.match(verdict.text, /\nReminder \(prompts\/night\/dream\.txt and 1 more changed\): Run the paid tests of her voice\.$/);
+  assert.doesNotMatch(verdict.text, /copy/);
+
+  // The branch is on GitHub up to here: the next push only speaks of what it adds.
+  const pushed = git('rev-parse', 'HEAD');
+  const later = commit({ 'other.md': 'text\n' });
+  assert.doesNotMatch((await checkPush(root, root, { sha: later, ref: 'refs/heads/work', remote: pushed })).text, /Reminder/);
+  assert.match((await checkPush(root, root, { sha: later, ref: 'refs/heads/work', remote: '0'.repeat(40) })).text, /Reminder/);
+
+  // A named file that goes away is a change too, and a push that is stopped still says why at the end.
+  git('reset', '-q', '--hard', base);
+  git('rm', '-q', 'voice.md');
+  const stopped = await push(commit({ 'a.js': BROKEN }));
+  assert.equal(stopped.ok, false);
+  assert.match(stopped.text, /Reminder \(voice\.md changed\).*\nNot pushed\./);
+});

@@ -3,9 +3,10 @@
 import { spawnSync } from 'node:child_process';
 import { appendFileSync, existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync } from 'node:fs';
 import { hostname, tmpdir } from 'node:os';
-import { basename, dirname, join } from 'node:path';
+import { basename, dirname, join, matchesGlob } from 'node:path';
 import { growth, parseBaseline } from './baseline.ts';
 import { check, summary, type Outcome } from './check.ts';
+import { parseConfig, type Reminder } from './config.ts';
 import { fileAt, git } from './git.ts';
 import { missing } from './review.ts';
 import { stateDir } from './state.ts';
@@ -78,6 +79,22 @@ export const checkLanguage = (root: string, base: string | null, sha: string): O
   return { name: 'language', ok: !wrong.length, seconds: 0, output: output.join('\n') };
 };
 
+// What this push adds: to a branch that is on GitHub already, only what came after it, so a reminder isn't repeated with every push.
+const sinceLastPush = (root: string, { sha, remote }: Push, base: string | null): string | null => {
+  const follows = remote && spawnSync('git', ['merge-base', '--is-ancestor', remote, sha], { cwd: root }).status === 0;
+  return follows ? remote : base;
+};
+
+// Something a push should make its author think of and no check can do, such as a test that costs money. It never stops one.
+export const remind = (root: string, base: string | null, sha: string, reminders: Reminder[]): string[] => {
+  if (base === null || !reminders.length) return [];
+  const changed = git(root, 'diff', '--name-only', '-z', '--no-renames', base, sha).split('\0').filter(Boolean);
+  return reminders.flatMap(({ files, say }) => {
+    const [first, ...others] = changed.filter((file) => files.some((pattern) => matchesGlob(file, pattern)));
+    return first ? [`Reminder (${first}${others.length ? ` and ${others.length} more` : ''} changed): ${say}`] : [];
+  });
+};
+
 const copyCommit = (root: string, packages: string, sha: string): string => {
   const copy = mkdtempSync(join(tmpdir(), 'gesso-push-'));
   const unpack = 'set -e; git archive --format=tar "$1" > "$2/.tar"; tar -xf "$2/.tar" -C "$2"; rm "$2/.tar"';
@@ -104,7 +121,8 @@ export const checkPush = async (root: string, packages: string, push: Push): Pro
   const { sha, ref } = push;
   const project = projectOf(root);
   const base = pushBase(root, push);
-  if (!fileAt(root, sha, 'gesso.json')) {
+  const config = fileAt(root, sha, 'gesso.json');
+  if (!config) {
     const left = base !== null && fileAt(root, base, 'gesso.json') !== null;
     const reviewed = left ? checkReview(root, { sha, ref }, base) : [];
     const allowed = reviewed.every((outcome) => outcome.ok);
@@ -123,5 +141,6 @@ export const checkPush = async (root: string, packages: string, push: Push): Pro
   const ok = outcomes.every((outcome) => outcome.ok);
   record({ project, sha, tree: git(root, 'rev-parse', `${sha}^{tree}`), ref, checked: true, ok, seconds: (Date.now() - started) / 1000, ran: outcomes.map((outcome) => ({ name: outcome.name, ok: outcome.ok })) });
   const end = ok ? '' : '\nNot pushed. Fix the lines above (`pnpm gesso fix` does what can be done by itself), commit, push again.';
-  return { ok, text: `${summary(outcomes)}${end}` };
+  const reminders = remind(root, sinceLastPush(root, push, base), sha, parseConfig(config).reminders);
+  return { ok, text: `${[summary(outcomes), ...reminders].join('\n')}${end}` };
 };
