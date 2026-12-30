@@ -15,9 +15,11 @@ export type Config = {
   types: string[];
   tests: TestStep[];
   steps: Step[];
+  // Other projects of the same owner whose code this one loads from ~/repos/<name>. The full check puts them there.
+  needs: string[];
 };
 
-const KEYS = new Set(['$schema', 'kinds', 'lint', 'types', 'tests', 'steps']);
+const KEYS = new Set(['$schema', 'kinds', 'lint', 'types', 'tests', 'steps', 'needs']);
 
 const strings = (value: unknown, where: string): string[] => {
   if (value === undefined) return [];
@@ -54,6 +56,7 @@ export const parseConfig = (text: string): Config => {
     types: strings(raw.types, 'types'),
     tests,
     steps: steps(raw.steps, 'steps') as Step[],
+    needs: strings(raw.needs, 'needs'),
   };
 };
 

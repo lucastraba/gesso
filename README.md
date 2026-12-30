@@ -26,6 +26,23 @@ A project joins with a pinned version of this repo, a `gesso.json` that says wha
 - **An exception needs a written reason**, on the line itself: `// eslint-disable-next-line <rule> -- why`.
 - **Every rule is an error or it is off.** Nobody reads warnings.
 
+## gesso.json
+
+| | |
+|---|---|
+| `kinds` | `node`, `vue`, `python`: which rules apply |
+| `lint.ignore` | generated or foreign files |
+| `lint.typed` | files a tsconfig covers: they get the rules that need types, such as a promise nobody waits for |
+| `lint.pages` | plain `<script>` files, which share one scope |
+| `types` | the commands that check types |
+| `tests` | each with `name`, `run` and `atLeast`, the fewest tests that must pass |
+| `steps` | anything else the full check should run |
+| `needs` | other projects this one loads code from, at `~/repos/<name>` |
+
+## Where it runs
+
+The push hook runs the quick part on the machine that pushes. After a push to `main`, hal9000 runs all of it on a clean copy: nyx-ops, `full-check/`. GitHub Actions isn't used.
+
 ## Adding a rule
 
 A mistake made twice, in any project, becomes a rule here. It goes in `src/rules/` with a test that holds the code that caused it, and a first comment that says when it happened. Use an existing ESLint rule when there is one. A rule about one product's own words or folders stays in that product's `eslint.config.js`.

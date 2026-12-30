@@ -2,7 +2,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 const KINDS = ['node', 'vue', 'python'];
-const KEYS = new Set(['$schema', 'kinds', 'lint', 'types', 'tests', 'steps']);
+const KEYS = new Set(['$schema', 'kinds', 'lint', 'types', 'tests', 'steps', 'needs']);
 const strings = (value, where) => {
     if (value === undefined)
         return [];
@@ -45,6 +45,7 @@ export const parseConfig = (text) => {
         types: strings(raw.types, 'types'),
         tests,
         steps: steps(raw.steps, 'steps'),
+        needs: strings(raw.needs, 'needs'),
     };
 };
 export const hasConfig = (root) => existsSync(join(root, 'gesso.json'));
