@@ -30,7 +30,7 @@ const run = (name: string, command: string[], root: string, shell = false): Prom
 
 export const lintArgs = (...extra: string[]): string[] => [process.execPath, eslintBin, '.', ...extra];
 
-// quick: what a push waits for. The tests and the project's own steps run in the full check.
+// quick: what a push waits for. The tests and the project's slower steps run in the full check.
 export const check = async (root: string, quick: boolean): Promise<Outcome[]> => {
   const config = readConfig(root);
   const outcomes = await Promise.all([
@@ -40,8 +40,8 @@ export const check = async (root: string, quick: boolean): Promise<Outcome[]> =>
   if (!isGesso(root) && !isHookCurrent(root)) {
     outcomes.push({ name: 'push hook', ok: false, seconds: 0, output: `${HOOK} isn't the one this version of gesso brings. Run: pnpm gesso fix` });
   }
+  for (const step of config.steps.filter((one) => !quick || one.quick)) outcomes.push(await run(step.name, [step.run], root, true));
   if (quick) return outcomes;
-  for (const step of config.steps) outcomes.push(await run(step.name, [step.run], root, true));
   for (const step of config.tests) {
     const outcome = await run(step.name, [step.run], root, true);
     const passed = countPassed(outcome.output);

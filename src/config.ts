@@ -4,7 +4,8 @@ import { join } from 'node:path';
 
 const KINDS = ['node', 'vue', 'python'] as const;
 export type Kind = (typeof KINDS)[number];
-export type Step = { name: string; run: string };
+// quick: takes a few seconds at most, so a push waits for it too.
+export type Step = { name: string; run: string; quick?: boolean };
 // atLeast: fewer passing tests than this fails, so a suite that quietly stops running is noticed.
 export type TestStep = Step & { atLeast: number };
 export type Config = {
@@ -32,6 +33,7 @@ const steps = (value: unknown, where: string): Record<string, unknown>[] => {
   if (!Array.isArray(value)) throw new Error(`gesso.json: ${where} must be a list`);
   for (const item of value) {
     if (typeof item?.name !== 'string' || typeof item?.run !== 'string') throw new Error(`gesso.json: every entry in ${where} needs a name and a run`);
+    if (item.quick !== undefined && typeof item.quick !== 'boolean') throw new Error(`gesso.json: quick in ${where} must be true or false`);
   }
   return value;
 };

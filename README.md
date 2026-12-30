@@ -36,7 +36,7 @@ A project joins with a pinned version of this repo, a `gesso.json` that says wha
 | `lint.pages` | plain `<script>` files, which share one scope |
 | `types` | the commands that check types |
 | `tests` | each with `name`, `run` and `atLeast`, the fewest tests that must pass |
-| `steps` | anything else the full check should run |
+| `steps` | anything else the full check should run; with `"quick": true` a push waits for it too |
 | `needs` | other projects this one loads code from, at `~/repos/<name>` |
 
 ## Where it runs

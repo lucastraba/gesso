@@ -18,6 +18,8 @@ const steps = (value, where) => {
     for (const item of value) {
         if (typeof item?.name !== 'string' || typeof item?.run !== 'string')
             throw new Error(`gesso.json: every entry in ${where} needs a name and a run`);
+        if (item.quick !== undefined && typeof item.quick !== 'boolean')
+            throw new Error(`gesso.json: quick in ${where} must be true or false`);
     }
     return value;
 };

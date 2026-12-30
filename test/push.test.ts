@@ -142,3 +142,12 @@ test('new code is TypeScript, unless the file says why it can not be', () => {
   assert.equal(added({ 'plugin.js': '// gesso: js -- Obsidian loads plugins as plain JavaScript\n' }).ok, true);
   assert.match(added({ 'tool.mjs': '\n' }).output, /^tool\.mjs is new JavaScript/);
 });
+
+test('a push waits for the quick steps, and leaves the others to the full check', async () => {
+  const steps = [{ name: 'size', run: 'exit 1', quick: true }, { name: 'slow', run: 'exit 1' }];
+  const config = JSON.parse(readFileSync(join(root, 'gesso.json'), 'utf8')) as object;
+  const verdict = await push(commit({ 'gesso.json': JSON.stringify({ ...config, steps }) }));
+  assert.equal(verdict.ok, false);
+  assert.match(verdict.text, /size FAILED/);
+  assert.doesNotMatch(verdict.text, /slow/);
+});
