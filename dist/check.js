@@ -14,7 +14,9 @@ const run = (name, command, root, shell = false) => new Promise((resolve) => {
         cwd: root,
         shell,
         stdio: ['ignore', 'pipe', 'pipe'],
-        env: { ...process.env, FORCE_COLOR: '0', NO_COLOR: '1', PATH: `${join(root, 'node_modules/.bin')}${delimiter}${process.env.PATH}` },
+        // A push is checked in a copy that borrows node_modules through links. pnpm would take that for a broken install and
+        // repair it before any `pnpm run`: empty the folder behind the link, which is the real one.
+        env: { ...process.env, pnpm_config_verify_deps_before_run: 'false', FORCE_COLOR: '0', NO_COLOR: '1', PATH: `${join(root, 'node_modules/.bin')}${delimiter}${process.env.PATH}` },
     });
     let output = '';
     const collect = (chunk) => { output += chunk.toString(); };

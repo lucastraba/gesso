@@ -28,7 +28,8 @@ const starter = (name) => ({
 });
 const kindsOf = (root, files) => {
     const { dependencies, devDependencies } = readPackage(root);
-    const kinds = [{ ...dependencies, ...devDependencies }.vue ? 'vue' : 'node'];
+    const isVue = 'vue' in { ...dependencies, ...devDependencies } || files.some((file) => file.endsWith('.vue')); // in a workspace, vue is one level down
+    const kinds = [isVue ? 'vue' : 'node'];
     if (files.some((file) => file.endsWith('.py')))
         kinds.push('python');
     return kinds;

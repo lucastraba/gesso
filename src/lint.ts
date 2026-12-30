@@ -40,7 +40,8 @@ const everywhere: Linter.RulesRecord = {
 const typescript: Linter.RulesRecord = {
   '@typescript-eslint/no-explicit-any': 'error',
   '@typescript-eslint/no-non-null-assertion': 'error',
-  '@typescript-eslint/consistent-type-imports': 'error',
+  // import('./a.ts').Name stays allowed: page scripts have no other way, and neither has a mock that keeps the real module.
+  '@typescript-eslint/consistent-type-imports': ['error', { disallowTypeAnnotations: false }],
   '@typescript-eslint/consistent-type-definitions': ['error', 'type'],
   '@typescript-eslint/ban-ts-comment': ['error', { 'ts-expect-error': 'allow-with-description', 'ts-ignore': true, 'ts-nocheck': true }],
 };
@@ -88,7 +89,6 @@ export const lint = (root = process.cwd()): Linter.Config[] => {
       languageOptions: { sourceType: 'script' },
       rules: {
         '@typescript-eslint/no-unused-vars': ['error', { ...UNUSED, vars: 'local' }],
-        '@typescript-eslint/consistent-type-imports': ['error', { disallowTypeAnnotations: false }],
         'func-style': 'off',
       } satisfies Linter.RulesRecord,
     }] : []),

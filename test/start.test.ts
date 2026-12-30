@@ -128,3 +128,11 @@ test('a tsconfig that refers to others is followed, and read the way TypeScript 
   write('tsconfig.json', '{ "extends": "./base.json", "files": [], "references": [{ "path": "./lib" }] }');
   assert.deepEqual(typesOf(root, ['node']), ['tsc --noEmit -p .', 'tsc --noEmit -p lib']);
 });
+
+test('a project with .vue files gets the Vue rules, wherever vue itself is listed', () => {
+  mkdirSync(join(root, 'apps/web'), { recursive: true });
+  write('package.json', '{ "name": "old" }');
+  write('apps/web/App.vue', '<template><p /></template>\n');
+  joinProject(root);
+  assert.deepEqual(JSON.parse(read('gesso.json')).kinds, ['vue']);
+});

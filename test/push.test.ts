@@ -151,3 +151,21 @@ test('a push waits for the quick steps, and leaves the others to the full check'
   assert.match(verdict.text, /size FAILED/);
   assert.doesNotMatch(verdict.text, /slow/);
 });
+
+test('a step that calls pnpm leaves the borrowed packages alone', async () => {
+  // CI: without a terminal pnpm stops and asks, in CI it goes ahead. What it installed last is in its state file.
+  const state = 'node_modules/.pnpm-workspace-state-v1.json';
+  const steps = [{ name: 'hello', run: 'CI=true pnpm run hello', quick: true }];
+  mkdirSync(join(root, 'apps/web'), { recursive: true });
+  mkdirSync(join(root, 'apps/kit'));
+  write('.gitignore', 'node_modules\n');
+  write('package.json', JSON.stringify({ name: 'p', type: 'module', packageManager: 'pnpm@11.11.0', scripts: { hello: 'echo hello' } }));
+  write('pnpm-workspace.yaml', 'packages: [apps/*]\n');
+  write('apps/kit/package.json', '{ "name": "kit", "version": "1.0.0" }');
+  write('apps/web/package.json', '{ "name": "web", "dependencies": { "kit": "workspace:*" } }');
+  execFileSync('pnpm', ['install', '--offline'], { cwd: root, stdio: 'pipe' });
+  const before = readFileSync(join(root, state), 'utf8');
+  const verdict = await push(commit({ 'gesso.json': JSON.stringify({ kinds: ['node'], steps }) }));
+  assert.equal(verdict.ok, true, verdict.text);
+  assert.equal(readFileSync(join(root, state), 'utf8'), before);
+});
