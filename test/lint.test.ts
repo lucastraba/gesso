@@ -51,3 +51,13 @@ test('an empty catch and a silenced rule both need a reason', async () => {
 test('Vue files get the same rules', async () => {
   assert.deepEqual(await broken('src/App.vue', '<script setup lang="ts">\nconst a: any = 1;\n</script>\n\n<template>\n  <p>{{ a }}</p>\n</template>\n'), ['@typescript-eslint/no-explicit-any']);
 });
+
+test('a Vue template may break its lines anywhere, and still has to be right', async () => {
+  const page = (body: string) => `<script setup lang="ts">\nconst rows = [1];\n</script>\n\n<template>\n  ${body}\n</template>\n`;
+  assert.deepEqual(await broken('src/App.vue', page('<p id="a" class="b">{{ rows }}</p>')), []);
+  assert.deepEqual(await broken('src/App.vue', page('<div><p v-for="row in rows">{{ row }}</p></div>')), ['vue/require-v-for-key']);
+});
+
+test('tsx files are checked too', async () => {
+  assert.deepEqual(await broken('src/a.tsx', 'export const Row = (item: any) => <p>{item.name}</p>;\n'), ['@typescript-eslint/no-explicit-any']);
+});

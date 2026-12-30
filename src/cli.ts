@@ -10,9 +10,10 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { check, lintArgs, summary } from './check.ts';
-import { hasConfig } from './config.ts';
+import { hasConfig, readConfig } from './config.ts';
 import { git } from './git.ts';
 import { baseOf, checkPush, parsePushes, projectOf } from './push.ts';
+import { fixPython } from './python.ts';
 import { answer, describe, review } from './review.ts';
 import { isGesso, joinProject, placeHook } from './start.ts';
 
@@ -64,7 +65,10 @@ const main = async (): Promise<number> => {
     return outcomes.every((outcome) => outcome.ok) ? 0 : 1;
   }
   if (command === 'fix' && !isGesso(root)) placeHook(root);
-  if (command === 'fix') return eslint('--fix', ...(existsSync(join(root, 'eslint-suppressions.json')) ? ['--prune-suppressions'] : []));
+  if (command === 'fix') {
+    const left = eslint('--fix', ...(existsSync(join(root, 'eslint-suppressions.json')) ? ['--prune-suppressions'] : []));
+    return fixPython(root, readConfig(root)) || left;
+  }
   if (command === 'baseline') return eslint('--suppress-all');
   console.error('Use: gesso join | check [--quick] | fix | baseline | review | answer <number> "<text>" | push');
   return 1;

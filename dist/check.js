@@ -4,6 +4,7 @@ import { createRequire } from 'node:module';
 import { delimiter, dirname, join } from 'node:path';
 import { readConfig } from "./config.js";
 import { countPassed } from "./count.js";
+import { ruffArgs } from "./python.js";
 import { HOOK, isGesso, isHookCurrent } from "./start.js";
 const eslintBin = join(dirname(createRequire(import.meta.url).resolve('eslint/package.json')), 'bin/eslint.js');
 const run = (name, command, root, shell = false) => new Promise((resolve) => {
@@ -29,6 +30,7 @@ export const check = async (root, quick) => {
     const config = readConfig(root);
     const outcomes = await Promise.all([
         run('lint', lintArgs(), root),
+        ...(config.kinds.includes('python') ? [run('python', ruffArgs(config), root)] : []),
         ...config.types.map((command) => run(`types (${command})`, [command], root, true)),
     ]);
     if (!isGesso(root) && !isHookCurrent(root)) {

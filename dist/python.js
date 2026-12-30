@@ -1,0 +1,18 @@
+// Python files, checked by ruff. uvx fetches the pinned version once and keeps it, so a project needs no Python setup.
+import { spawnSync } from 'node:child_process';
+const VERSION = '0.17.8';
+// E9 and F: code that can't run, names that don't exist, leftovers. B: well-known traps. PLE: certain mistakes.
+// S104: a server on every address, the same rule as gesso/no-public-bind. RUF100 and PGH004: an exception that is stale, or
+// that silences everything. B905 asks for zip(strict=...) everywhere and catches nothing here.
+const RULES = 'E9,F,B,PLE,S104,RUF100,PGH004';
+// --isolated: the rules are the same everywhere, whatever a project's own ruff settings say.
+export const ruffArgs = (config, ...extra) => [
+    'uvx', '--quiet', `ruff@${VERSION}`, 'check', '--isolated', '--no-cache', '--target-version', 'py314', '--select', RULES, '--ignore', 'B905',
+    ...config.lint.ignore.flatMap((pattern) => ['--extend-exclude', pattern]), ...extra, '.',
+];
+export const fixPython = (root, config) => {
+    if (!config.kinds.includes('python'))
+        return 0;
+    const [program = '', ...args] = ruffArgs(config, '--fix');
+    return spawnSync(program, args, { cwd: root, stdio: 'inherit' }).status ?? 1;
+};

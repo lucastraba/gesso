@@ -32,6 +32,16 @@ const kindsOf = (root, files) => {
         kinds.push('python');
     return kinds;
 };
+// A tsconfig that only refers to others checks nothing itself, and `tsc -p .` calls that a pass.
+export const typesOf = (root, kinds) => {
+    const file = join(root, 'tsconfig.json');
+    if (!existsSync(file))
+        return [];
+    const tsc = kinds.includes('vue') ? 'vue-tsc' : 'tsc';
+    const text = readFileSync(file, 'utf8');
+    const others = /"files"\s*:\s*\[\s*\]/.test(text) ? [...text.matchAll(/"path"\s*:\s*"([^"]+)"/g)].map(([, path = '']) => path.replace(/^\.\//, '')) : [];
+    return (others.length ? others : ['.']).map((path) => `${tsc} --noEmit -p ${path}`);
+};
 // What the project's own test command does today is what it may not fall below.
 const testsOf = (root) => {
     if (!readPackage(root).scripts?.test)
@@ -91,9 +101,10 @@ export const joinProject = (root) => {
         throw error;
     }
     const files = filesOf(root);
+    const kinds = kindsOf(root, files);
     const config = {
-        kinds: kindsOf(root, files),
-        types: existsSync(join(root, 'tsconfig.json')) ? ['tsc --noEmit -p .'] : [],
+        kinds,
+        types: typesOf(root, kinds),
         ...(isNew ? { lint: { typed: ['src/**/*.ts'] } } : {}),
         tests: testsOf(root),
     };

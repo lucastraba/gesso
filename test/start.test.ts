@@ -6,7 +6,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, 
 import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { after, beforeEach, test } from 'node:test';
-import { HOOK, isHookCurrent, joinProject, placeHook } from '../src/start.ts';
+import { HOOK, isHookCurrent, joinProject, placeHook, typesOf } from '../src/start.ts';
 
 const world = mkdtempSync(join(tmpdir(), 'gesso-start-'));
 after(() => rmSync(world, { recursive: true, force: true }));
@@ -93,4 +93,12 @@ test('the hook only runs the gesso that the commit asks for', () => {
   pin('github:lucastraba/gesso#v1.3.0');
   assert.equal(push().status, 1);
   assert.match(push().stderr, /pnpm install/);
+});
+
+test('a tsconfig that only refers to others is followed, because by itself it checks nothing', () => {
+  assert.deepEqual(typesOf(root, ['node']), []);
+  write('tsconfig.json', '{ "include": ["src"] }');
+  assert.deepEqual(typesOf(root, ['node']), ['tsc --noEmit -p .']);
+  write('tsconfig.json', '{\n  "files": [],\n  "references": [{ "path": "./tsconfig.app.json" }, { "path": "./tsconfig.node.json" }]\n}\n');
+  assert.deepEqual(typesOf(root, ['vue']), ['vue-tsc --noEmit -p tsconfig.app.json', 'vue-tsc --noEmit -p tsconfig.node.json']);
 });

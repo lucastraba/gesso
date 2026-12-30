@@ -4,6 +4,7 @@ import { createRequire } from 'node:module';
 import { delimiter, dirname, join } from 'node:path';
 import { readConfig } from './config.ts';
 import { countPassed } from './count.ts';
+import { ruffArgs } from './python.ts';
 import { HOOK, isGesso, isHookCurrent } from './start.ts';
 
 export type Outcome = { name: string; ok: boolean; seconds: number; output: string; passed?: number };
@@ -35,6 +36,7 @@ export const check = async (root: string, quick: boolean): Promise<Outcome[]> =>
   const config = readConfig(root);
   const outcomes = await Promise.all([
     run('lint', lintArgs(), root),
+    ...(config.kinds.includes('python') ? [run('python', ruffArgs(config), root)] : []),
     ...config.types.map((command) => run(`types (${command})`, [command], root, true)),
   ]);
   if (!isGesso(root) && !isHookCurrent(root)) {

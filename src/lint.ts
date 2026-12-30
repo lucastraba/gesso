@@ -14,8 +14,8 @@ const plugin: ESLint.Plugin = {
   rules: { 'no-kill-by-name': noKillByName, 'no-public-bind': noPublicBind },
 };
 
-const SCRIPT = ['**/*.{js,mjs,cjs,ts,mts,cts}'];
-const TYPESCRIPT = ['**/*.{ts,mts,cts}'];
+const SCRIPT = ['**/*.{js,mjs,cjs,jsx,ts,mts,cts,tsx}'];
+const TYPESCRIPT = ['**/*.{ts,mts,cts,tsx}'];
 const TESTS = ['**/*.{test,spec}.*', '**/test/**', '**/tests/**', '**/test.mjs'];
 
 const UNUSED = { argsIgnorePattern: '^_', varsIgnorePattern: '^_', caughtErrors: 'none', ignoreRestSiblings: true };
@@ -51,6 +51,10 @@ const typed: Linter.RulesRecord = {
   '@typescript-eslint/switch-exhaustiveness-check': ['error', { considerDefaultExhaustiveForUnions: true }],
 };
 
+// Where a line breaks is no mistake, and moving text onto its own line can add a space on screen.
+const vueLayout: Linter.RulesRecord = Object.fromEntries(Object.entries(vue.rules as Record<string, { meta?: { type?: string } }>)
+  .filter(([, rule]) => rule.meta?.type === 'layout').map(([name]) => [`vue/${name}`, 'off']));
+
 export const lint = (root = process.cwd()): Linter.Config[] => {
   const { kinds, lint: options } = readConfig(root);
   const parser = tseslint.parser as Linter.Parser;
@@ -65,6 +69,7 @@ export const lint = (root = process.cwd()): Linter.Config[] => {
     { name: 'gesso/ignores', ignores: ['**/dist/**', '**/.*/**', ...options.ignore] },
     { name: 'gesso/comments', linterOptions: { reportUnusedDisableDirectives: 'error' } },
     ...(isVue ? (vue.configs['flat/recommended'] as Linter.Config[]) : []),
+    ...(isVue ? [{ name: 'gesso/vue-layout', files: ['**/*.vue'], rules: vueLayout }] : []),
     ...(isVue ? [{ name: 'gesso/vue-script', files: ['**/*.vue'], languageOptions: { parserOptions: { parser } } }] : []),
     { name: 'gesso/parser', files: SCRIPT, languageOptions: { parser } },
     { name: 'gesso/everywhere', files: script, plugins, rules: everywhere },

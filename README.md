@@ -30,7 +30,7 @@ A project joins with a pinned version of this repo, a `gesso.json` that says wha
 
 | | |
 |---|---|
-| `kinds` | `node`, `vue`, `python`: which rules apply |
+| `kinds` | `node`, `vue`, `python`: which rules apply. Python files are checked by ruff, which `uvx` fetches (`src/python.ts`) |
 | `lint.ignore` | generated or foreign files |
 | `lint.typed` | files a tsconfig covers: they get the rules that need types, such as a promise nobody waits for |
 | `lint.pages` | plain `<script>` files, which share one scope |
