@@ -163,7 +163,7 @@ test('a step that calls pnpm leaves the borrowed packages alone', async () => {
   write('pnpm-workspace.yaml', 'packages: [apps/*]\n');
   write('apps/kit/package.json', '{ "name": "kit", "version": "1.0.0" }');
   write('apps/web/package.json', '{ "name": "web", "dependencies": { "kit": "workspace:*" } }');
-  execFileSync('pnpm', ['install', '--offline'], { cwd: root, stdio: 'pipe' });
+  execFileSync('pnpm', ['install'], { cwd: root, stdio: 'pipe' });
   const before = readFileSync(join(root, state), 'utf8');
   const verdict = await push(commit({ 'gesso.json': JSON.stringify({ kinds: ['node'], steps }) }));
   assert.equal(verdict.ok, true, verdict.text);
