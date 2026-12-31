@@ -39,10 +39,10 @@ export const placeHooks = (root: string): string[] => {
 };
 
 // Whether Git runs the hooks in .githooks, and switching them on, is up to hooks/switch-on, which every project has a copy of.
-const switchOn = (root: string, ...args: string[]): string => spawnSync(process.execPath, [ownHook('switch-on'), ...args], { cwd: root, encoding: 'utf8' }).stderr.trim();
+const switchOn = (root: string, ...args: string[]) => spawnSync(process.execPath, [ownHook('switch-on'), ...args], { cwd: root, encoding: 'utf8' });
 // `pnpm add` in a fresh clone doesn't run "prepare", and every commit and push from there then meets no hook at all, without a
 // word (31 Dec 2026). Why they are off, or null. Nobody pushes from the clone of a build machine.
-export const hooksAreOff = (root: string): string | null => (process.env.CI ? null : switchOn(root, '--look') || null);
+export const hooksAreOff = (root: string): string | null => (process.env.CI ? null : switchOn(root, '--look').stderr.trim() || null);
 export const turnHooksOn = (root: string): string | null => {
   switchOn(root);
   return hooksAreOff(root);
@@ -121,8 +121,7 @@ const pnpm = (root: string, ...args: string[]): string => {
 const inTheWay = (root: string): string[] => {
   const hooks = spawnSync('git', ['config', 'core.hooksPath'], { cwd: root, encoding: 'utf8' }).stdout.trim();
   // Hooks in Git's own folder stop running once core.hooksPath points elsewhere.
-  const folder = git(root, 'rev-parse', '--path-format=absolute', '--git-path', 'hooks');
-  const local = hooks || !existsSync(folder) ? [] : readdirSync(folder).filter((name) => /^[a-z0-9-]+$/.test(name)); // not .sample, .bak or .DS_Store
+  const local = hooks ? [] : switchOn(root, '--others').stdout.split('\n').filter(Boolean);
   return [
     ...readdirSync(root).filter((file) => /^(eslint\.config\.[cm]?[jt]s|\.eslintrc.*|\.oxlintrc\.json)$/.test(file))
       .map((file) => `${file}: move it away. Afterwards put the rules worth keeping behind the shared ones: export default [...lint(import.meta.dirname), …]`),
