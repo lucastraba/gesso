@@ -172,7 +172,7 @@ test('an empty message still calls the commit off, and so does one that is all c
   write('a', 'a\n');
   git('add', 'a');
   // Until 0.6.1 the third made a commit that held only the thread's line.
-  for (const args of [['-m', ''], [], ['--cleanup=strip', '-m', '# cancel'], ['-s', '-m', '']]) {
+  for (const args of [['-m', ''], [], ['--cleanup=strip', '-m', '# cancel'], ['--cleanup=strip', '-m', '#12 Fix the range'], ['-s', '-m', '']]) {
     assert.match(run('commit', ...args).stderr, /empty commit message/, args.join(' '));
   }
 });
@@ -202,7 +202,6 @@ test('every other byte of the message stays as it was', () => {
     ['\n\n  Title\n\n\n\n', `\n\n  Title\n\n${line}\n\n\n\n`],
     ['Title\r\n\r\nFixes: #12\r\n', `Title\r\n\r\nFixes: #12\r\n${line}\r\n`],
     ['Title\r\n\r\nText\r\n\r\n', `Title\r\n\r\nText\r\n\r\n${line}\r\n\r\n`],
-    ['#11 Fix the range', `#11 Fix the range\n\n${line}`],
     ['Título à\n\nСсылка: 链接 🧵\n', `Título à\n\nСсылка: 链接 🧵\n\n${line}\n`],
   ];
   for (const [before, after] of cases) assert.equal(hook(bytes(before)), bytes(after));

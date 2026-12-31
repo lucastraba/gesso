@@ -70,7 +70,7 @@ T3-Thread: 0f8fad5b-d9cb-469f-a165-70867728950e
 - A commit is made in one thread and gets one line. Rebased, cherry-picked, amended with `--amend --no-edit` or in an editor, or copied with `-C`, it keeps the one it has, and one without doesn't get any. With `--amend -m` the message is new and names the thread it was written in, because git doesn't tell the hook that it amends.
 - Commits squashed in a rebase keep the line of each, also when it is the same one twice: every one of those conversations is part of the result. The command below shows the last. `git log --grep='T3-Thread: <id>'` finds them all.
 - Only where `gesso.json` says `"public": false`, at the top level. A project that will be published says `true` from the start, because its history goes along.
-- A message typed in an editor gets none. The hook (`hooks/prepare-commit-msg`) would have to write before the message is there, and closing the editor would no longer call the commit off. Nor does a message in which every line is a comment, because git may be about to call that one off. `#12 Fix the range` is a title.
+- A message typed in an editor gets none. The hook (`hooks/prepare-commit-msg`) would have to write before the message is there, and closing the editor would no longer call the commit off. Nor does a message in which every line starts with `#`, because git may be about to call that one off. That goes for a title such as `#12 Fix the range` too.
 
 `git log --format='%h %s %(trailers:key=T3-Thread,valueonly)'` lists them.
 

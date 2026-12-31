@@ -70,14 +70,14 @@ const withThread = (text, line) => {
   const isEdited = process.env.GIT_EDITOR !== ':';
   const cut = isEdited ? all.indexOf(`${mark} ------------------------ >8 ------------------------`) : -1;
   const body = cut < 0 ? all : all.slice(0, cut);
-  // Git calls a commit off when nothing else is said, and may cut comments off at that moment. "#12 Fix the range" is a title.
-  const isSilent = (one) => isBlank(one) || (isComment(one) && (isEdited || !/^#\d/.test(one))) || one.startsWith('Signed-off-by: ');
-  if (body.every(isSilent)) return null;
+  // Git calls a commit off when nothing else is said, and may cut comments off at that moment. "#12 Fix the range" is one to it
+  // with --cleanup=strip, which a hook isn't told: better no thread than a commit that says nothing else.
+  if (body.every((one) => isBlank(one) || isComment(one) || one.startsWith('Signed-off-by: '))) return null;
   if (body.some((one) => one.startsWith('T3-Thread: '))) return null;
   const last = body.findLastIndex((one) => !isBlank(one) && !(isEdited && isComment(one)));
   const above = body.slice(0, last + 1).findLastIndex(isBlank);
   // The first paragraph is the title, whatever it looks like.
-  const hasTitle = body.slice(0, above + 1).some((one) => !isSilent(one));
+  const hasTitle = body.slice(0, above + 1).some((one) => !isBlank(one) && !isComment(one));
   const joins = hasTitle && isTrailers(body.slice(above + 1, last + 1), isComment);
   const end = text.includes('\r\n') ? '\r\n' : '\n';
   const before = body.slice(0, last + 1).join('\n');
