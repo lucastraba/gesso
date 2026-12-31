@@ -10,7 +10,7 @@ import { parseConfig, type Config, type Reminder } from './config.ts';
 import { fileAt, git } from './git.ts';
 import { goesLive } from './live.ts';
 import { missing, secondChoice } from './review.ts';
-import { stateDir } from './state.ts';
+import { pushLog } from './state.ts';
 
 // remote: what the branch is on GitHub right now, which this clone may not have fetched.
 export type Push = { sha: string; ref: string; remote?: string };
@@ -128,7 +128,7 @@ const copyCommit = (root: string, packages: string, sha: string): string => {
 };
 
 const record = (entry: object): void => {
-  const log = join(stateDir(), 'push.jsonl');
+  const log = pushLog();
   mkdirSync(dirname(log), { recursive: true });
   appendFileSync(log, `${JSON.stringify({ at: new Date().toISOString(), host: hostname(), noReview: process.env.GESSO_NO_REVIEW, noPr: process.env.GESSO_NO_PR, ...entry })}\n`);
 };

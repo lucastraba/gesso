@@ -13,6 +13,7 @@ export const countPassed = (raw: string): number | null => {
     sum(output, /^\W*Tests\s+(?:\d+ failed \| )?(\d+) passed/gm), // vitest
     sum(output, /(\d+) passed\b.* in [\d.]+s/g), // pytest
     sum(output, /^Ran (\d+) tests? in /gm), // unittest
+    sum(output, /^(\d+) of \d+ passed$/gm), // a script of one's own, such as one that looks at a page in a browser
   ].filter((count) => count !== null);
   return counts.length ? counts.reduce((a, b) => a + b, 0) : null;
 };

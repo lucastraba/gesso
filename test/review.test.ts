@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, beforeEach, test } from 'node:test';
 import { loosened } from '../src/change.ts';
-import { answer, missing, review } from '../src/review.ts';
+import { answer, describe, missing, review, type Review } from '../src/review.ts';
 
 const world = mkdtempSync(join(tmpdir(), 'gesso-review-test-'));
 process.env.GESSO_STATE = join(world, 'state');
@@ -288,4 +288,39 @@ test('a second review replaces the first: what it found nothing in is not fixed 
   read();
   commit({ 'b.js': 'more();\n' });
   assert.match(problem() ?? '', /No fresh agent/);
+});
+
+const cli = (...args: string[]): string => execFileSync(process.execPath, [join(import.meta.dirname, '../src/cli.ts'), ...args], { cwd: root, encoding: 'utf8' });
+
+// One piece of work took ten reviews, for fixes of 4 to 38 lines (31 Dec 2026).
+test('gesso review makes no second one after a small fix, unless it is told to', () => {
+  git('update-ref', 'refs/remotes/origin/main', 'main');
+  commit({ 'a.js': 'stop();\n' });
+  says(finding(false));
+  assert.match(cli('review'), /1 findings, 0 blocking/);
+  commit({ 'a.js': 'check(); stop();\n' });
+  reviewer('echo it was asked again >&2\nexit 1');
+  assert.match(cli('review'), /the wrong file[\s\S]*No new review was made/);
+  says();
+  assert.match(cli('review', '--again'), /0 findings/);
+  commit({ 'a.js': lines(200) });
+  says(finding(true));
+  assert.match(cli('review'), /1 blocking/);
+});
+
+test('a review ends with what it asks for: an answer to what blocks, and nothing for the rest', () => {
+  commit({ 'a.js': 'stop();\n' });
+  const end = (...findings: object[]): string => {
+    says(...findings);
+    return describe(read() as Review);
+  };
+  assert.match(end(finding(true), finding(false)), /BLOCKS \(1 open\)[\s\S]*needs no answer[\s\S]*need no new review/);
+  assert.match(end(finding(false)), /Nothing holds this back[\s\S]*needs no answer/);
+  assert.doesNotMatch(end(finding(true)), /doesn't block/);
+  assert.match(end(), /can go to main as it is/);
+  says(finding(true));
+  read();
+  say(1, 'It only ever sees the temp folder.');
+  git('update-ref', 'refs/remotes/origin/main', 'main');
+  assert.match(cli('review'), /Answered: It only[\s\S]*Nothing holds this back/);
 });

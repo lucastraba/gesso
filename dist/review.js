@@ -133,7 +133,8 @@ export const review = (root, project, base, sha) => {
         return null;
     const weaker = loosened(root, base, sha);
     const answer = ask(root, base, sha, brief(base, sha, weaker));
-    const done = { project, sha, commit: commitsIn(root, `${sha}^!`)[0] ?? sha, at: new Date().toISOString(), files, loosened: weaker, ...answer };
+    const commits = git(root, 'log', '--format=%ae %at', `${base}..${sha}`).split('\n').filter(Boolean);
+    const done = { project, sha, commit: commitsIn(root, `${sha}^!`)[0] ?? sha, commits, at: new Date().toISOString(), files, loosened: weaker, ...answer };
     save(done);
     return done;
 };
@@ -142,6 +143,19 @@ export const review = (root, project, base, sha) => {
 const instead = ({ reviewer, failed = [] }) => (failed.length
     ? `!! ${failed.map((line) => line.split(':')[0]).join(' and ').toUpperCase()} DID NOT REVIEW THIS, ${reviewer} did instead. Find out why before the next one:\n   ${failed.join('\n').replaceAll('\n', '\n   ')}`
     : null);
+// Of 131 second and later reviews, 78 were of a small fix that needed none: agents asked again until nothing was found
+// (31 Dec 2026).
+const next = ({ findings }) => {
+    if (!findings.length)
+        return 'This can go to main as it is.';
+    const open = findings.filter(({ blocks, answer: said }) => blocks && !said).length;
+    const rest = findings.some(({ blocks }) => !blocks);
+    return [
+        open ? `Fix or answer what BLOCKS (${open} open): pnpm gesso answer <number> "<what you did, or why not>"` : 'Nothing holds this back from main.',
+        ...(rest ? ['What doesn\'t block is for you to weigh: fix what is worth it now, leave the rest. It needs no answer.'] : []),
+        `Then push. Fixes of up to ${FIX_LINES} lines together need no new review.`,
+    ].join('\n');
+};
 export const describe = (done) => {
     const { findings, loosened: weaker, sha, reviewer } = done;
     const warning = instead(done);
@@ -149,6 +163,8 @@ export const describe = (done) => {
     return [
         `Review of ${sha.slice(0, 7)} by ${reviewer}: ${findings.length} findings, ${findings.filter((finding) => finding.blocks).length} blocking${weaker.length ? `, ${weaker.length} ways the checks got weaker` : ''}.`,
         ...list,
+        '',
+        next(done),
         // Last, because the end is what is left on the screen.
         ...(warning ? ['', warning] : []),
     ].join('\n');
@@ -185,6 +201,8 @@ const reviewOf = (root, project, change) => {
     const newest = reviewsOf(project).find(({ commit }) => waiting.has(commit));
     return newest && holds(root, newest, change) ? newest : undefined;
 };
+// The review that still speaks for this, so that nobody asks for another one after a small fix.
+export const current = (root, project, base, sha) => reviewOf(root, project, changeAt(root, base, sha));
 export const answer = (root, project, base, sha, number, text) => {
     const done = reviewOf(root, project, changeAt(root, base, sha));
     if (!done)
@@ -213,6 +231,7 @@ export const missing = (root, project, base, sha) => {
         `The review of ${done.sha.slice(0, 7)} has ${open.length} blocking finding(s) without an answer:`,
         ...open.map(({ file, problem, number }) => `${number}. ${file}: ${problem}`),
         'Fix each, or say why it isn\'t a problem: pnpm gesso answer <number> "<what you did, or why not>"',
+        `Then push again. Fixes of up to ${FIX_LINES} lines together need no new review, and what doesn't block needs no answer.`,
     ].join('\n');
 };
 // Said again with the push, when the review that lets it through wasn't made by the first choice.

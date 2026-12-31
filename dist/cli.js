@@ -4,7 +4,9 @@
 // gesso fix               what the linter can fix by itself, and shrink the baseline to what is left
 // gesso baseline          count what a new gesso version finds here, so that it can only go down
 // gesso review            a fresh agent reads what isn't on main yet; the push to main waits for it
+//        [--again]        also when the last review still holds after a small fix
 // gesso answer <n> "…"    what was done about finding n, or why it isn't a problem
+// gesso rounds [2026-12]  how many reviews each project's work took that month, and what stopped its pushes
 // gesso push              the pre-push hook (.githooks/pre-push)
 import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
@@ -14,10 +16,12 @@ import { hasConfig, readConfig } from "./config.js";
 import { git } from "./git.js";
 import { baseOf, checkPush, parsePushes, projectOf } from "./push.js";
 import { fixPython } from "./python.js";
-import { answer, describe, review } from "./review.js";
+import { answer, current, describe, review } from "./review.js";
+import { rounds } from "./rounds.js";
 import { isGesso, joinProject, notOurs, placeHooks, renewPrepare, turnHooksOn } from "./start.js";
 const [command, ...options] = process.argv.slice(2);
-const root = git(process.cwd(), 'rev-parse', '--show-toplevel');
+// The counts are of all projects, so they can be asked for from any folder.
+const root = command === 'rounds' ? process.cwd() : git(process.cwd(), 'rev-parse', '--show-toplevel');
 const eslint = (...extra) => {
     const [program = '', ...args] = lintArgs(...extra);
     return spawnSync(program, args, { cwd: root, stdio: 'inherit' }).status ?? 1;
@@ -43,8 +47,17 @@ const main = async () => {
         const base = baseOf(root, sha);
         if (git(root, 'status', '--porcelain', '--untracked-files=no'))
             console.log('Uncommitted changes are not part of this review.');
+        const holds = base === null || options.includes('--again') ? undefined : current(root, projectOf(root), base, sha);
+        if (holds) {
+            console.log(`${describe(holds)}\n\nNo new review was made: this one still speaks for what is committed here. If you need another one all the same: pnpm gesso review --again`);
+            return 0;
+        }
         const done = base === null || base === sha ? null : review(root, projectOf(root), base, sha);
         console.log(done ? describe(done) : 'Nothing to review: no code here that main doesn\'t have.');
+        return 0;
+    }
+    if (command === 'rounds') {
+        console.log(rounds(options[0]));
         return 0;
     }
     if (command === 'answer') {
@@ -75,7 +88,7 @@ const main = async () => {
     }
     if (command === 'baseline')
         return eslint('--suppress-all');
-    console.error('Use: gesso join | check [--quick] | fix | baseline | review | answer <number> "<text>" | push');
+    console.error('Use: gesso join | check [--quick] | fix | baseline | review [--again] | rounds [<month>] | answer <number> "<text>" | push');
     return 1;
 };
 try {

@@ -11,8 +11,9 @@ import { stateDir } from './state.ts';
 
 export type Finding = { file: string; problem: string; why: string; blocks: boolean; answer?: string };
 // commit: who wrote the reviewed commit, when, and its subject. That survives a rebase, so it finds the same work again.
+// commits: all of its commits, by author and time, so that later reviews of the same work are known as that (rounds.ts).
 // failed: who was asked first and couldn't, with the reason.
-export type Review = { project: string; sha: string; commit: string; at: string; reviewer: string; failed?: string[]; files: FileChange[]; loosened: string[]; findings: Finding[] };
+export type Review = { project: string; sha: string; commit: string; commits?: string[]; at: string; reviewer: string; failed?: string[]; files: FileChange[]; loosened: string[]; findings: Finding[] };
 
 // More new lines than this after a review is a change of its own.
 const FIX_LINES = 150;
@@ -147,7 +148,8 @@ export const review = (root: string, project: string, base: string, sha: string)
   if (!files.length) return null;
   const weaker = loosened(root, base, sha);
   const answer = ask(root, base, sha, brief(base, sha, weaker));
-  const done: Review = { project, sha, commit: commitsIn(root, `${sha}^!`)[0] ?? sha, at: new Date().toISOString(), files, loosened: weaker, ...answer };
+  const commits = git(root, 'log', '--format=%ae %at', `${base}..${sha}`).split('\n').filter(Boolean);
+  const done: Review = { project, sha, commit: commitsIn(root, `${sha}^!`)[0] ?? sha, commits, at: new Date().toISOString(), files, loosened: weaker, ...answer };
   save(done);
   return done;
 };
@@ -158,6 +160,19 @@ const instead = ({ reviewer, failed = [] }: Review): string | null => (failed.le
   ? `!! ${failed.map((line) => line.split(':')[0]).join(' and ').toUpperCase()} DID NOT REVIEW THIS, ${reviewer} did instead. Find out why before the next one:\n   ${failed.join('\n').replaceAll('\n', '\n   ')}`
   : null);
 
+// Of 131 second and later reviews, 78 were of a small fix that needed none: agents asked again until nothing was found
+// (31 Dec 2026).
+const next = ({ findings }: Review): string => {
+  if (!findings.length) return 'This can go to main as it is.';
+  const open = findings.filter(({ blocks, answer: said }) => blocks && !said).length;
+  const rest = findings.some(({ blocks }) => !blocks);
+  return [
+    open ? `Fix or answer what BLOCKS (${open} open): pnpm gesso answer <number> "<what you did, or why not>"` : 'Nothing holds this back from main.',
+    ...(rest ? ['What doesn\'t block is for you to weigh: fix what is worth it now, leave the rest. It needs no answer.'] : []),
+    `Then push. Fixes of up to ${FIX_LINES} lines together need no new review.`,
+  ].join('\n');
+};
+
 export const describe = (done: Review): string => {
   const { findings, loosened: weaker, sha, reviewer } = done;
   const warning = instead(done);
@@ -166,6 +181,8 @@ export const describe = (done: Review): string => {
   return [
     `Review of ${sha.slice(0, 7)} by ${reviewer}: ${findings.length} findings, ${findings.filter((finding) => finding.blocks).length} blocking${weaker.length ? `, ${weaker.length} ways the checks got weaker` : ''}.`,
     ...list,
+    '',
+    next(done),
     // Last, because the end is what is left on the screen.
     ...(warning ? ['', warning] : []),
   ].join('\n');
@@ -206,6 +223,9 @@ const reviewOf = (root: string, project: string, change: Change): Review | undef
   return newest && holds(root, newest, change) ? newest : undefined;
 };
 
+// The review that still speaks for this, so that nobody asks for another one after a small fix.
+export const current = (root: string, project: string, base: string, sha: string): Review | undefined => reviewOf(root, project, changeAt(root, base, sha));
+
 export const answer = (root: string, project: string, base: string, sha: string, number: number, text: string): Finding => {
   const done = reviewOf(root, project, changeAt(root, base, sha));
   if (!done) throw new Error('No review speaks for what is committed here. Answer before you add more, or run: pnpm gesso review');
@@ -229,6 +249,7 @@ export const missing = (root: string, project: string, base: string, sha: string
     `The review of ${done.sha.slice(0, 7)} has ${open.length} blocking finding(s) without an answer:`,
     ...open.map(({ file, problem, number }) => `${number}. ${file}: ${problem}`),
     'Fix each, or say why it isn\'t a problem: pnpm gesso answer <number> "<what you did, or why not>"',
+    `Then push again. Fixes of up to ${FIX_LINES} lines together need no new review, and what doesn't block needs no answer.`,
   ].join('\n');
 };
 

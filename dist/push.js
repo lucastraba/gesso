@@ -10,7 +10,7 @@ import { parseConfig } from "./config.js";
 import { fileAt, git } from "./git.js";
 import { goesLive } from "./live.js";
 import { missing, secondChoice } from "./review.js";
-import { stateDir } from "./state.js";
+import { pushLog } from "./state.js";
 const BASELINE = 'eslint-suppressions.json';
 // Git sends one line per ref: <local ref> <local sha> <remote ref> <remote sha>. A deleted branch has only zeros.
 export const parsePushes = (stdin) => stdin.split('\n').filter(Boolean)
@@ -117,7 +117,7 @@ const copyCommit = (root, packages, sha) => {
     return copy;
 };
 const record = (entry) => {
-    const log = join(stateDir(), 'push.jsonl');
+    const log = pushLog();
     mkdirSync(dirname(log), { recursive: true });
     appendFileSync(log, `${JSON.stringify({ at: new Date().toISOString(), host: hostname(), noReview: process.env.GESSO_NO_REVIEW, noPr: process.env.GESSO_NO_PR, ...entry })}\n`);
 };

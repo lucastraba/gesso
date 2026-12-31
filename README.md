@@ -26,15 +26,17 @@ An agent can forget the check or the review and still say it is done. The push c
 | `pnpm gesso check --quick` | lint, types and the quick steps, which is what a push waits for |
 | `pnpm gesso fix` | what the linter can fix by itself, and the current hooks, switched on. A hook that somebody else wrote is left alone and named |
 | `pnpm gesso baseline` | after moving to a new version: count what its new rules find here |
-| `pnpm gesso review` | a fresh agent reads what isn't on `main` yet |
+| `pnpm gesso review` | a fresh agent reads what isn't on `main` yet. After a small fix it shows the last review again instead of making another (`--again` makes one) |
 | `pnpm gesso answer 2 "…"` | what was done about finding 2, or why it isn't a problem |
+| `gesso rounds 2026-12` | how many reviews each project's work took that month, and what stopped its pushes, from the records on this machine. Runs from any folder, `node dist/cli.js rounds` included |
 
 ## What it holds to
 
 - **The count of old mistakes only goes down.** What a project already breaks when a rule arrives is recorded per file in `eslint-suppressions.json`. A push that raises a count is stopped. Only a new gesso version may record violations of a rule the project didn't have.
 - **A test run has to say how many tests passed.** `gesso.json` names the fewest it accepts. An exit code of 0 isn't enough: one project's full check left out 336 Python tests and passed, and `pnpm test` in another ran none of its 420.
 - **The push check looks at the commit, not the working folder** (`src/push.ts`), because several agents share the checkouts.
-- **Code is reviewed before it reaches `main`** (`src/review.ts`), by an agent that didn't write it: Codex, or Claude when Codex wrote it or can't answer. The push waits until every blocking finding has an answer. The reviewer has to bring back a word it can only read from the commits, because a sandbox that can't run anything otherwise passes for "no findings". When Codex couldn't answer, the review and the push both end by saying so, with its error: sixty reviews in a row once fell to Claude without anybody noticing. There is one round: a fix of up to 150 lines doesn't start another, unless it silences a rule, skips a test or changes what is checked. Prose needs no review, and neither does a branch. If nobody can review, `GESSO_NO_REVIEW="why" git push` goes through and the reason is kept.
+- **Code is reviewed before it reaches `main`** (`src/review.ts`), by an agent that didn't write it: Codex, or Claude when Codex wrote it or can't answer. The push waits until every blocking finding has an answer. The reviewer has to bring back a word it can only read from the commits, because a sandbox that can't run anything otherwise passes for "no findings". When Codex couldn't answer, the review and the push both end by saying so, with its error: sixty reviews in a row once fell to Claude without anybody noticing. Prose needs no review, and neither does a branch. If nobody can review, `GESSO_NO_REVIEW="why" git push` goes through and the reason is kept.
+- **A review is one round** and lists everything at once. What doesn't block is for the author to weigh and needs no answer. A fix of up to 150 lines needs no second review, unless it silences a rule, skips a test or changes what is checked, and `gesso review` says so instead of making one: of the first 131 repeated reviews, 78 were of such a fix, some of three lines.
 - **Every project says how it ships** (`ships`). With `"pull-request"`, a push to `main` is stopped and told to become a branch and a pull request. What `main` on GitHub says at that moment counts, so a push can't change the rule and use it, nor take `main` back to before it. If it can't wait, `GESSO_NO_PR="why" git push` goes through and the reason is kept. A merge on GitHub never meets the hook, and so no review either: run `pnpm gesso review` on the branch first.
 - **A push to `main` says what goes live** (`live`, `src/live.ts`), and whether the folder it runs from can follow by itself. That one is said, not enforced.
 - **New code is TypeScript.** A new `.js` file is stopped, unless its first lines say what can only load JavaScript: `// gesso: js -- why`. Files that were JavaScript already stay until somebody converts them.
@@ -53,7 +55,7 @@ An agent can forget the check or the review and still say it is done. The push c
 | `lint.typed` | files a tsconfig covers: they get the rules that need types, such as a promise nobody waits for |
 | `lint.pages` | plain `<script>` files, which share one scope |
 | `types` | the commands that check types |
-| `tests` | each with `name`, `run` and `atLeast`, the fewest tests that must pass |
+| `tests` | each with `name`, `run` and `atLeast`, the fewest tests that must pass. Counted for `node --test`, vitest, pytest and unittest, and for a script of your own that ends with a line such as `12 of 12 passed`. That is how scripts that look at a page in a browser get run |
 | `steps` | anything else the full check should run; with `"quick": true` a push waits for it too |
 | `needs` | other projects this one loads code from, at `~/repos/<name>` |
 | `reminders` | each with `files` (patterns such as `src/prompts/**`) and `say`: a push that changes one of the files prints the sentence and goes on. For what no check can do, such as tests that cost money or whose result varies. `*` and `**` leave out names that start with a dot: write those in full |
@@ -95,6 +97,13 @@ The push hook runs the quick part on the machine that pushes. After a push to `m
 ## Adding a rule
 
 A mistake made twice, in any project, becomes a rule here. It goes in `src/rules/` with a test that holds the code that caused it, and a first comment that says when it happened. Use an existing ESLint rule when there is one. A rule about one product's own words or folders stays in that product's `eslint.config.js`.
+
+## Decided against
+
+Both were measured on my projects on 31 December 2026.
+
+- **A check that a new test fails on the old code.** Of 64 commits with code and tests, 53 had tests that did, 20 of them only because the old code lacks something the test loads. Two couldn't be judged. I read eight of the other nine, and none was a bug fix with a test that proves nothing: they were page work, types, wording and shell scripts.
+- **Planted bugs (mutation testing) as a check.** The tests of two projects caught 51 of 75, and 11 of the 24 that got through were in the two server files, so once was enough to learn where tests are missing. As a check it is slow: in a larger project, one planted bug took three minutes of tests.
 
 ## Releasing
 
