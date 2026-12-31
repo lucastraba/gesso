@@ -75,7 +75,7 @@ T3-Thread: 0f8fad5b-d9cb-469f-a165-70867728950e
 
 ## Where it runs
 
-`pnpm install` switches the hooks on in a clone. `pnpm add` in a fresh one doesn't, so `pnpm gesso check` fails where Git doesn't run them, and `pnpm gesso fix` switches them on. Where `CI` is set, nobody looks: nothing is pushed from there.
+`pnpm install` switches the hooks on in a clone. `pnpm add` in a fresh one doesn't, so `pnpm gesso check` fails where Git doesn't run them, and `pnpm gesso fix` switches them on, unless that would switch off hooks somebody else put there. Where `CI` is set, nobody looks: nothing is pushed from there.
 
 The push hook runs the quick part on the machine that pushes. After a push to `main`, another machine runs all of it on a clean copy (a private script). gesso itself doesn't use GitHub Actions.
 

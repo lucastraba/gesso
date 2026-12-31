@@ -66,11 +66,13 @@ const main = async (): Promise<number> => {
   }
   if (command === 'fix') {
     const own = isGesso(root) ? [] : placeHooks(root);
-    const switched = turnHooksOn(root);
-    if (switched) console.log(switched);
+    const hooks = turnHooksOn(root);
+    if (hooks.on && hooks.said) console.log(hooks.said);
     const left = eslint('--fix', ...(existsSync(join(root, 'eslint-suppressions.json')) ? ['--prune-suppressions'] : []));
-    if (own.length) console.error(notOurs(own));
-    return fixPython(root, readConfig(root)) || left || (own.length ? 1 : 0);
+    const python = fixPython(root, readConfig(root));
+    const unsettled = [...(own.length ? [notOurs(own)] : []), ...(hooks.on || !hooks.said ? [] : [hooks.said])];
+    if (unsettled.length) console.error(unsettled.join('\n'));
+    return python || left || (unsettled.length ? 1 : 0);
   }
   if (command === 'baseline') return eslint('--suppress-all');
   console.error('Use: gesso join | check [--quick] | fix | baseline | review | answer <number> "<text>" | push');

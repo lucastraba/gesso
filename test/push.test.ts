@@ -20,7 +20,7 @@ let made = 0;
 let commits = 0;
 
 const git = (...args: string[]) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...args], { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
-const write = (file: string, text: string) => writeFileSync(join(root, file), text);
+const write = (file: string, text: string) => writeFileSync(join(root, file), text, { mode: file.startsWith('.githooks/') ? 0o755 : 0o644 });
 const commit = (files: Record<string, string>): string => {
   for (const [file, text] of Object.entries(files)) write(file, text);
   git('add', '.');

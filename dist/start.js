@@ -1,7 +1,7 @@
 // gesso join: brings a project in. An empty folder gets a strict TypeScript start with one test; a project that exists gets
 // the checks as they are, with what it already breaks counted.
 import { spawnSync } from 'node:child_process';
-import { chmodSync, copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { basename, join, relative } from 'node:path';
 import ts from 'typescript';
 import { countPassed } from "./count.js";
@@ -12,7 +12,11 @@ const readPackage = (folder) => JSON.parse(readFileSync(join(folder, 'package.js
 export const HOOKS = ['.githooks/pre-push', '.githooks/prepare-commit-msg'];
 const ownHook = (hook) => join(own, 'hooks', basename(hook));
 export const isGesso = (root) => existsSync(join(root, 'package.json')) && readPackage(root).name === 'gesso';
-export const oldHooks = (root) => HOOKS.filter((hook) => !existsSync(join(root, hook)) || readFileSync(join(root, hook), 'utf8') !== readFileSync(ownHook(hook), 'utf8'));
+// Git passes over a hook that isn't executable.
+export const oldHooks = (root) => HOOKS.filter((hook) => {
+    const file = join(root, hook);
+    return !existsSync(file) || !(statSync(file).mode & 0o100) || readFileSync(file, 'utf8') !== readFileSync(ownHook(hook), 'utf8');
+});
 // Every version of a gesso hook says so. One that doesn't was written for this project, and is never written over: a project
 // that joined before gesso had that hook may have brought its own since.
 const isOurs = (root, hook) => !existsSync(join(root, hook)) || readFileSync(join(root, hook), 'utf8').includes('This file belongs to gesso');
@@ -28,26 +32,39 @@ export const placeHooks = (root) => {
     }
     return own;
 };
+// Where Git looks for hooks in this clone.
+const hooksFolder = (root) => git(root, 'rev-parse', '--path-format=absolute', '--git-path', 'hooks');
+const hooksPath = (root) => spawnSync('git', ['config', 'core.hooksPath'], { cwd: root, encoding: 'utf8' }).stdout.trim();
+// What stops running once Git looks in .githooks.
+const otherHooks = (root) => {
+    const folder = hooksFolder(root);
+    return existsSync(folder) ? readdirSync(folder).filter((name) => !name.endsWith('.sample')) : [];
+};
 // `pnpm install` switches the hooks on, through "prepare". `pnpm add` in a fresh clone doesn't, and every commit and push from
 // there then meets no hook at all, without a word (31 Dec 2026). A copy without .git has nothing to switch on, and nobody
-// pushes from the clone of a build machine.
+// pushes from the clone of a build machine. A worktree may use the hooks of its main checkout.
 export const hooksAreOff = (root) => {
     if (process.env.CI || !existsSync(join(root, '.git')))
         return false;
-    const folder = spawnSync('git', ['rev-parse', '--git-path', 'hooks'], { cwd: root, encoding: 'utf8' });
-    return folder.status === 0 && basename(folder.stdout.trim()) !== '.githooks';
+    const main = join(git(root, 'rev-parse', '--path-format=absolute', '--git-common-dir'), '..');
+    const real = (folder) => (existsSync(folder) ? realpathSync(folder) : null);
+    const used = real(hooksFolder(root));
+    return used === null || ![root, main].some((place) => real(join(place, '.githooks')) === used);
 };
-// Gives back what it changed, to be said.
+// Says what it did, or which hooks somebody has to settle first.
 export const turnHooksOn = (root) => {
     if (!hooksAreOff(root))
-        return null;
-    const before = spawnSync('git', ['config', 'core.hooksPath'], { cwd: root, encoding: 'utf8' }).stdout.trim();
+        return { on: true, said: null };
+    const others = otherHooks(root);
+    if (others.length) {
+        return { on: false, said: `Git runs other hooks in this clone, so gesso's stay off: ${others.join(', ')} in ${hooksFolder(root)}. Move what they do to .githooks/ or drop it, then: git config core.hooksPath .githooks` };
+    }
     git(root, 'config', 'core.hooksPath', '.githooks');
-    return `Git runs the hooks in .githooks from now on in this clone${before ? `, and no longer the ones in ${before}` : ''}.`;
+    return { on: true, said: 'Git runs the hooks in .githooks from now on in this clone.' };
 };
 const filesOf = (root) => git(root, 'ls-files', '--cached', '--others', '--exclude-standard').split('\n').filter(Boolean);
 const starter = (name) => ({
-    'package.json': `${JSON.stringify({ name, private: true, type: 'module', engines: { node: '>=24' }, scripts: { start: 'node src/main.ts', test: 'node --test "test/**/*.test.ts"' } }, null, 2)}\n`,
+    'package.json': `${JSON.stringify({ name, private: true, type: 'module', engines: { node: '>=24.2' }, scripts: { start: 'node src/main.ts', test: 'node --test "test/**/*.test.ts"' } }, null, 2)}\n`,
     'tsconfig.json': `${JSON.stringify({ extends: 'gesso/tsconfig.json', compilerOptions: { types: ['node'] }, include: ['src', 'test'] }, null, 2)}\n`,
     'src/main.ts': `export const greet = (name: string): string => \`Hello, \${name}.\`;\n\nif (import.meta.main) console.log(greet('Lucas'));\n`,
     'test/main.test.ts': `import assert from 'node:assert/strict';\nimport { test } from 'node:test';\nimport { greet } from '../src/main.ts';\n\ntest('greets by name', () => {\n  assert.equal(greet('Ada'), 'Hello, Ada.');\n});\n`,
@@ -105,10 +122,8 @@ const pnpm = (root, ...args) => {
 };
 // What a project already has of its own is for whoever joins it to keep or drop, so nothing is touched before that is settled.
 const inTheWay = (root) => {
-    const hooks = spawnSync('git', ['config', 'core.hooksPath'], { cwd: root, encoding: 'utf8' }).stdout.trim();
-    // Hooks in Git's own folder stop running once core.hooksPath points elsewhere.
-    const folder = git(root, 'rev-parse', '--path-format=absolute', '--git-path', 'hooks');
-    const local = hooks || !existsSync(folder) ? [] : readdirSync(folder).filter((name) => !name.endsWith('.sample'));
+    const hooks = hooksPath(root);
+    const local = hooks ? [] : otherHooks(root);
     return [
         ...readdirSync(root).filter((file) => /^(eslint\.config\.[cm]?[jt]s|\.eslintrc.*|\.oxlintrc\.json)$/.test(file))
             .map((file) => `${file}: move it away. Afterwards put the rules worth keeping behind the shared ones: export default [...lint(import.meta.dirname), …]`),

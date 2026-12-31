@@ -2,7 +2,7 @@
 // existing ones.
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { after, beforeEach, test } from 'node:test';
@@ -34,6 +34,8 @@ test('the hooks land executable, and an edited or missing one is noticed', () =>
   assert.deepEqual(oldHooks(root), []);
   for (const hook of HOOKS) {
     assert.ok(statSync(join(root, hook)).mode & 0o100);
+    chmodSync(join(root, hook), 0o644);
+    assert.deepEqual(oldHooks(root), [hook], 'Git passes over it');
     write(hook, `${read(hook)}exit 0\n`);
     assert.deepEqual(oldHooks(root), [hook]);
     placeHooks(root);
@@ -65,8 +67,20 @@ test('a clone whose hooks are off fails the check, and fix switches them on', as
     write('gesso.json', '{ "kinds": ["node"], "ships": "main" }');
     write('eslint.config.js', 'export default [];\n');
     const said = async () => (await check(root, true)).find(({ name }) => name === 'push hook')?.output;
+    const fix = () => spawnSync(process.execPath, [join(import.meta.dirname, '../src/cli.ts'), 'fix'], { cwd: root, encoding: 'utf8' });
     assert.match(await said() ?? '', /doesn't run the hooks in this clone/);
-    spawnSync(process.execPath, [join(import.meta.dirname, '../src/cli.ts'), 'fix'], { cwd: root });
+    // Somebody's own hooks would stop running, as with join.
+    mkdirSync(join(root, '.git/hooks'), { recursive: true });
+    write('.git/hooks/post-commit', '#!/bin/sh\n');
+    const stopped = fix();
+    assert.equal(stopped.status, 1);
+    assert.match(stopped.stderr, /Git runs other hooks in this clone, so gesso's stay off: post-commit in /);
+    assert.match(await said() ?? '', /doesn't run the hooks/);
+    rmSync(join(root, '.git/hooks/post-commit'));
+    // A folder of the same name somewhere else, or one that is gone.
+    execFileSync('git', ['config', 'core.hooksPath', '/gone/.githooks'], { cwd: root });
+    assert.match(await said() ?? '', /doesn't run the hooks/);
+    fix();
     assert.equal(execFileSync('git', ['config', 'core.hooksPath'], { cwd: root, encoding: 'utf8' }).trim(), '.githooks');
     assert.equal(await said(), undefined);
     execFileSync('git', ['config', 'core.hooksPath', join(root, '.githooks')], { cwd: root });
