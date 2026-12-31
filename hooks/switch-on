@@ -15,10 +15,14 @@ const git = (...args) => {
   return { ok: status === 0, out: (stdout ?? '').trim(), why: (stderr || error?.message || '').trim() };
 };
 
-// The hooks in a folder that Git would run: files with a hook's name that are executable. Windows has no such mark.
-const HOOK = /^((pre|post)-[a-z-]+|(applypatch|prepare-commit|commit)-msg|reference-transaction|sendemail-validate|fsmonitor-watchman|p4-[a-z-]+)$/;
+// Every name Git runs a hook by (git help hooks). A pre-push-old or a pre-commit.bak is nobody's hook.
+const NAMES = new Set(['applypatch-msg', 'pre-applypatch', 'post-applypatch', 'pre-commit', 'pre-merge-commit', 'prepare-commit-msg', 'commit-msg', 'post-commit',
+  'pre-rebase', 'post-checkout', 'post-merge', 'pre-push', 'pre-receive', 'update', 'proc-receive', 'post-receive', 'post-update', 'reference-transaction',
+  'push-to-checkout', 'pre-auto-gc', 'post-rewrite', 'sendemail-validate', 'fsmonitor-watchman', 'p4-changelist', 'p4-prepare-changelist', 'p4-post-changelist',
+  'p4-pre-submit', 'post-index-change']);
+// The hooks in a folder that Git would run: they are executable too. Windows has no such mark.
 const hooksIn = (folder) => (existsSync(folder) ? readdirSync(folder) : []).filter((name) => {
-  const file = HOOK.test(name) && statSync(resolve(folder, name), { throwIfNoEntry: false });
+  const file = NAMES.has(name) && statSync(resolve(folder, name), { throwIfNoEntry: false });
   return file && file.isFile() && (process.platform === 'win32' || (file.mode & 0o111) !== 0);
 });
 

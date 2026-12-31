@@ -188,7 +188,7 @@ test('an install switches the hooks on, but never somebody else\'s off, and fail
   mkdirSync(join(root, '.git/hooks'), { recursive: true });
   // Leftovers that Git doesn't run keep nothing off.
   mkdirSync(join(root, '.git/hooks/pre-commit-backup'));
-  for (const name of ['.DS_Store', 'pre-push.bak', 'pre-push.sample', 'helper']) writeFileSync(join(root, '.git/hooks', name), '#!/bin/sh\n', { mode: 0o755 });
+  for (const name of ['.DS_Store', 'pre-push.bak', 'pre-push.sample', 'pre-push-old', 'helper']) writeFileSync(join(root, '.git/hooks', name), '#!/bin/sh\n', { mode: 0o755 });
   write('.git/hooks/pre-commit', '#!/bin/sh\n');
   assert.deepEqual(install(), { status: 0, stderr: '' });
   assert.equal(config(), '.githooks');
@@ -245,7 +245,8 @@ test('the hook only runs the gesso that the pushed commit asks for', () => {
   };
   mkdirSync(join(root, 'node_modules/gesso/dist'), { recursive: true });
   write('node_modules/gesso/package.json', '{\n  "name": "gesso",\n  "version": "1.2.3"\n}\n');
-  write('node_modules/gesso/dist/cli.js', "console.log('checked');\n");
+  // Passes on what it was given, as the real one needs it: without the commits it would let everything through.
+  write('node_modules/gesso/dist/cli.js', "console.log('checked ' + process.argv.slice(2).join(' ') + ': ' + require('fs').readFileSync(0, 'utf8').trim());\n");
   write('pnpm-lock.yaml', '');
   placeHooks(root);
   const zeros = '0'.repeat(40);
@@ -253,14 +254,14 @@ test('the hook only runs the gesso that the pushed commit asks for', () => {
   const push = (...lines: string[]) => spawnSync('sh', [join(root, '.githooks/pre-push'), 'origin', 'somewhere'], { cwd: root, encoding: 'utf8', input: (lines.length ? lines : [`refs/heads/main ${at('HEAD')} refs/heads/main ${zeros}`]).map((line) => `${line}\n`).join('') });
   for (const address of ['github:lucastraba/gesso#v1.2.3', 'git+https://github.com/lucastraba/gesso.git#v1.2.3']) {
     pin(address);
-    assert.equal(push().stdout, 'checked\n', address);
+    assert.equal(push().stdout, `checked push origin somewhere: refs/heads/main ${at('HEAD')} refs/heads/main ${zeros}\n`, address);
   }
   pin('github:lucastraba/gesso#v1.3.0');
   assert.equal(push().status, 1);
   assert.match(push().stderr, /asks for \(1\.3\.0\)[\s\S]*pnpm install/);
   // Until 0.6.2 the version was read from what is checked out, whatever was pushed.
   const older = `refs/heads/release ${at('HEAD~1')} refs/heads/main ${zeros}`;
-  assert.equal(push(older).stdout, 'checked\n');
+  assert.equal(push(older).stdout, `checked push origin somewhere: ${older}\n`);
   const both = push(older, `refs/heads/main ${at('HEAD')} refs/heads/next ${zeros}`);
   assert.equal(both.status, 1);
   assert.match(both.stderr, /different versions of gesso \(1\.2\.3 1\.3\.0\)\. Push one branch at a time/);
