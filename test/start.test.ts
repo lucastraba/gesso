@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { after, beforeEach, test } from 'node:test';
 import { check } from '../src/check.ts';
-import { HOOKS, joinProject, oldHooks, placeHooks, typesOf } from '../src/start.ts';
+import { hooksAreOff, HOOKS, joinProject, oldHooks, placeHooks, typesOf } from '../src/start.ts';
 
 const world = mkdtempSync(join(tmpdir(), 'gesso-start-'));
 after(() => rmSync(world, { recursive: true, force: true }));
@@ -85,6 +85,14 @@ test('a clone whose hooks are off fails the check, and fix switches them on', as
     assert.equal(await said(), undefined);
     execFileSync('git', ['config', 'core.hooksPath', join(root, '.githooks')], { cwd: root });
     assert.equal(await said(), undefined, 'the same folder, written in full');
+    // From a worktree that is the main checkout's folder, and nobody looked whether the hooks in there are current.
+    const copy = `${root}-copy`;
+    execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '--allow-empty', '-m', 'start'], { cwd: root });
+    execFileSync('git', ['worktree', 'add', '-q', '--detach', copy], { cwd: root });
+    placeHooks(copy);
+    assert.equal(hooksAreOff(copy), true);
+    execFileSync('git', ['config', 'core.hooksPath', '.githooks'], { cwd: root });
+    assert.equal(hooksAreOff(copy), false);
     execFileSync('git', ['config', '--unset', 'core.hooksPath'], { cwd: root });
     process.env.CI = '1';
     assert.equal(await said(), undefined, 'nobody pushes from the clone of a build machine');

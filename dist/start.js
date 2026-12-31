@@ -42,14 +42,12 @@ const otherHooks = (root) => {
 };
 // `pnpm install` switches the hooks on, through "prepare". `pnpm add` in a fresh clone doesn't, and every commit and push from
 // there then meets no hook at all, without a word (31 Dec 2026). A copy without .git has nothing to switch on, and nobody
-// pushes from the clone of a build machine. A worktree may use the hooks of its main checkout.
+// pushes from the clone of a build machine. Only this checkout's own folder counts, because that is the one oldHooks looks at.
 export const hooksAreOff = (root) => {
     if (process.env.CI || !existsSync(join(root, '.git')))
         return false;
-    const main = join(git(root, 'rev-parse', '--path-format=absolute', '--git-common-dir'), '..');
-    const real = (folder) => (existsSync(folder) ? realpathSync(folder) : null);
-    const used = real(hooksFolder(root));
-    return used === null || ![root, main].some((place) => real(join(place, '.githooks')) === used);
+    const [used, own] = [hooksFolder(root), join(root, '.githooks')];
+    return !existsSync(used) || !existsSync(own) || realpathSync(used) !== realpathSync(own);
 };
 // Says what it did, or which hooks somebody has to settle first.
 export const turnHooksOn = (root) => {
