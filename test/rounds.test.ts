@@ -14,7 +14,8 @@ const reviewed = (project: string, at: string, commits: string[] | undefined, fi
   made += 1;
   mkdirSync(join(world, 'reviews', project), { recursive: true });
   const review = { project, sha: `s${made}`, commit, commits, at, reviewer: 'codex', files: files.map((file) => ({ file, lines: 1, hash: 'x' })), loosened: [], findings: [] };
-  writeFileSync(join(world, 'reviews', project, `s${made}.json`), JSON.stringify(review));
+  // Every second one as if another review of the same commit had set it aside.
+  writeFileSync(join(world, 'reviews', project, `s${made}${made % 2 ? '' : '-until-1'}.json`), JSON.stringify(review));
 };
 const pushed = (...pushes: object[]) => writeFileSync(join(world, 'push.jsonl'), pushes.map((push) => `${JSON.stringify(push)}\n`).join(''));
 const line = (table: string, project: string): string => table.split('\n').find((text) => text.startsWith(`${project} `))?.replace(/ +/g, ' ') ?? '';

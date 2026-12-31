@@ -1,7 +1,7 @@
 // The review before main, with a stand-in reviewer that says what each test tells it to.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, beforeEach, test } from 'node:test';
@@ -347,9 +347,11 @@ test('a review that was set aside never speaks for the push again', () => {
   const [first] = reviewsOf(name) as [Review];
   says(finding(true));
   read();
-  const old = join(world, 'state/reviews', name, `${first.sha}-until-${Date.parse(first.at)}.json`);
+  const kept = join(world, 'state/reviews', name);
+  const old = join(kept, readdirSync(kept).find((file) => file.includes('-until-')) ?? 'none');
+  assert.deepEqual(JSON.parse(readFileSync(old, 'utf8')), first, 'kept as it was');
   writeFileSync(old, JSON.stringify({ ...first, at: '2099-01-01T00:00:00.000Z' }));
   assert.match(problem() ?? '', /1 blocking/);
-  rmSync(join(world, 'state/reviews', name, `${first.sha}.json`));
+  rmSync(join(kept, `${first.sha}.json`));
   assert.match(problem() ?? '', /No fresh agent/, 'stopped before the new one was saved');
 });
