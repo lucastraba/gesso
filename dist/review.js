@@ -111,16 +111,16 @@ const ask = (root, base, sha, text) => {
         git(room.repo, 'remote', 'remove', 'origin');
         git(room.repo, '-c', 'user.name=gesso', '-c', 'user.email=gesso@localhost', 'tag', '-a', 'review-proof', '-m', room.proof, sha);
         writeFileSync(room.schema, JSON.stringify(SCHEMA));
-        const failures = [];
+        const failed = [];
         for (const { name, read } of reviewers()) {
             try {
-                return { reviewer: name, findings: read(room) };
+                return { reviewer: name, failed, findings: read(room) };
             }
             catch (error) {
-                failures.push(`${name}: ${error instanceof Error ? error.message : String(error)}`);
+                failed.push(`${name}: ${error instanceof Error ? error.message : String(error)}`);
             }
         }
-        throw new Error(`Nobody could review this, so it counts as not reviewed.\n${failures.join('\n')}`);
+        throw new Error(`Nobody could review this, so it counts as not reviewed.\n${failed.join('\n')}`);
     }
     finally {
         rmSync(copy, { recursive: true, force: true });
@@ -137,11 +137,20 @@ export const review = (root, project, base, sha) => {
     save(done);
     return done;
 };
-export const describe = ({ findings, loosened: weaker, sha }) => {
+// The first choice failed about sixty times in a row and nobody noticed, because the second one's review looked the same
+// (31 Dec 2026).
+const instead = ({ reviewer, failed = [] }) => (failed.length
+    ? `!! ${failed.map((line) => line.split(':')[0]).join(' and ').toUpperCase()} DID NOT REVIEW THIS, ${reviewer} did instead. Find out why before the next one:\n   ${failed.join('\n').replaceAll('\n', '\n   ')}`
+    : null);
+export const describe = (done) => {
+    const { findings, loosened: weaker, sha, reviewer } = done;
+    const warning = instead(done);
     const list = findings.map(({ file, problem, why, blocks, answer: said }, index) => `${index + 1}. ${blocks ? 'BLOCKS ' : ''}${file}: ${problem}\n   ${why}${said ? `\n   Answered: ${said}` : ''}`);
     return [
-        `Review of ${sha.slice(0, 7)}: ${findings.length} findings, ${findings.filter((finding) => finding.blocks).length} blocking${weaker.length ? `, ${weaker.length} ways the checks got weaker` : ''}.`,
+        `Review of ${sha.slice(0, 7)} by ${reviewer}: ${findings.length} findings, ${findings.filter((finding) => finding.blocks).length} blocking${weaker.length ? `, ${weaker.length} ways the checks got weaker` : ''}.`,
         ...list,
+        // Last, because the end is what is left on the screen.
+        ...(warning ? ['', warning] : []),
     ].join('\n');
 };
 const sinceReview = (root, reviewed, sha, file) => {
@@ -205,4 +214,10 @@ export const missing = (root, project, base, sha) => {
         ...open.map(({ file, problem, number }) => `${number}. ${file}: ${problem}`),
         'Fix each, or say why it isn\'t a problem: pnpm gesso answer <number> "<what you did, or why not>"',
     ].join('\n');
+};
+// Said again with the push, when the review that lets it through wasn't made by the first choice.
+export const secondChoice = (root, project, base, sha) => {
+    const change = changeAt(root, base, sha);
+    const done = change.files.length ? reviewOf(root, project, change) : undefined;
+    return done ? instead(done) : null;
 };

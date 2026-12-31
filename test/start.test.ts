@@ -6,6 +6,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, 
 import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { after, beforeEach, test } from 'node:test';
+import { check } from '../src/check.ts';
 import { HOOKS, joinProject, oldHooks, placeHooks, typesOf } from '../src/start.ts';
 
 const world = mkdtempSync(join(tmpdir(), 'gesso-start-'));
@@ -33,9 +34,51 @@ test('the hooks land executable, and an edited or missing one is noticed', () =>
   assert.deepEqual(oldHooks(root), []);
   for (const hook of HOOKS) {
     assert.ok(statSync(join(root, hook)).mode & 0o100);
-    write(hook, '#!/bin/sh\n');
+    write(hook, `${read(hook)}exit 0\n`);
     assert.deepEqual(oldHooks(root), [hook]);
     placeHooks(root);
+    assert.deepEqual(oldHooks(root), []);
+  }
+});
+
+// Until 0.6.1 `gesso fix` wrote over it: a project that had joined with its own prepare-commit-msg lost it to 0.6.0.
+test("a project's own hook is left alone and named, by fix and by check", async () => {
+  const mine = '#!/bin/sh\necho "Ticket: 12" >> "$1"\n';
+  placeHooks(root);
+  write('.githooks/prepare-commit-msg', mine);
+  write('gesso.json', '{ "kinds": ["node"], "ships": "main" }');
+  write('eslint.config.js', 'export default [];\n');
+  const fix = spawnSync(process.execPath, [join(import.meta.dirname, '../src/cli.ts'), 'fix'], { cwd: root, encoding: 'utf8' });
+  assert.equal(fix.status, 1);
+  assert.match(fix.stderr, /prepare-commit-msg: this project's own, so it was left as it is/);
+  assert.equal(read('.githooks/prepare-commit-msg'), mine);
+  const hooks = (await check(root, true)).find(({ name }) => name === 'push hook');
+  assert.match(hooks?.output ?? '', /this project's own/);
+});
+
+// lucastraba/gesso#2: `pnpm add` in a fresh clone installs gesso without running "prepare".
+test('a clone whose hooks are off fails the check, and fix switches them on', async () => {
+  const { CI } = process.env;
+  delete process.env.CI;
+  try {
+    placeHooks(root);
+    write('gesso.json', '{ "kinds": ["node"], "ships": "main" }');
+    write('eslint.config.js', 'export default [];\n');
+    const said = async () => (await check(root, true)).find(({ name }) => name === 'push hook')?.output;
+    assert.match(await said() ?? '', /doesn't run the hooks in this clone/);
+    spawnSync(process.execPath, [join(import.meta.dirname, '../src/cli.ts'), 'fix'], { cwd: root });
+    assert.equal(execFileSync('git', ['config', 'core.hooksPath'], { cwd: root, encoding: 'utf8' }).trim(), '.githooks');
+    assert.equal(await said(), undefined);
+    execFileSync('git', ['config', 'core.hooksPath', join(root, '.githooks')], { cwd: root });
+    assert.equal(await said(), undefined, 'the same folder, written in full');
+    execFileSync('git', ['config', '--unset', 'core.hooksPath'], { cwd: root });
+    process.env.CI = '1';
+    assert.equal(await said(), undefined, 'nobody pushes from the clone of a build machine');
+    delete process.env.CI;
+    rmSync(join(root, '.git'), { recursive: true });
+    assert.equal(await said(), undefined, 'the copy a push is checked in is no repository');
+  } finally {
+    if (CI !== undefined) process.env.CI = CI;
   }
 });
 

@@ -5,7 +5,7 @@ import { delimiter, dirname, join } from 'node:path';
 import { readConfig } from './config.ts';
 import { countPassed } from './count.ts';
 import { ruffArgs } from './python.ts';
-import { isGesso, oldHooks } from './start.ts';
+import { hooksAreOff, isGesso, notOurs, oldHooks, ownHooks } from './start.ts';
 
 export type Outcome = { name: string; ok: boolean; seconds: number; output: string; passed?: number };
 
@@ -41,8 +41,14 @@ export const check = async (root: string, quick: boolean): Promise<Outcome[]> =>
     ...(config.kinds.includes('python') ? [run('python', ruffArgs(config), root)] : []),
     ...config.types.map((command) => run(`types (${command})`, [command], root, true)),
   ]);
-  const old = isGesso(root) ? [] : oldHooks(root);
-  if (old.length) outcomes.push({ name: 'push hook', ok: false, seconds: 0, output: `${old.join(' and ')}: not what this version of gesso brings. Run pnpm gesso fix, and commit it` });
+  const own = isGesso(root) ? [] : ownHooks(root);
+  const old = isGesso(root) ? [] : oldHooks(root).filter((hook) => !own.includes(hook));
+  const wrong = [
+    ...(own.length ? [notOurs(own)] : []),
+    ...(old.length ? [`${old.join(' and ')}: not what this version of gesso brings. Run pnpm gesso fix, and commit it`] : []),
+    ...(hooksAreOff(root) ? ["Git doesn't run the hooks in this clone, so nothing checks what is pushed from here. Run pnpm gesso fix"] : []),
+  ];
+  if (wrong.length) outcomes.push({ name: 'push hook', ok: false, seconds: 0, output: wrong.join('\n') });
   for (const step of config.steps.filter((one) => !quick || one.quick)) outcomes.push(await run(step.name, [step.run], root, true));
   if (quick) return outcomes;
   for (const step of config.tests) {

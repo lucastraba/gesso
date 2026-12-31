@@ -15,7 +15,7 @@ import { git } from "./git.js";
 import { baseOf, checkPush, parsePushes, projectOf } from "./push.js";
 import { fixPython } from "./python.js";
 import { answer, describe, review } from "./review.js";
-import { isGesso, joinProject, placeHooks } from "./start.js";
+import { isGesso, joinProject, notOurs, placeHooks, turnHooksOn } from "./start.js";
 const [command, ...options] = process.argv.slice(2);
 const root = git(process.cwd(), 'rev-parse', '--show-toplevel');
 const eslint = (...extra) => {
@@ -26,7 +26,7 @@ const main = async () => {
     if (command === 'push') {
         let ok = true;
         for (const push of parsePushes(readFileSync(0, 'utf8'))) {
-            const verdict = await checkPush(root, process.env.GESSO_PACKAGES ?? root, push);
+            const verdict = await checkPush(root, process.env.GESSO_PACKAGES ?? root, push, options[0]);
             console.error(verdict.text);
             ok = ok && verdict.ok;
         }
@@ -62,11 +62,15 @@ const main = async () => {
         console.log(summary(outcomes));
         return outcomes.every((outcome) => outcome.ok) ? 0 : 1;
     }
-    if (command === 'fix' && !isGesso(root))
-        placeHooks(root);
     if (command === 'fix') {
+        const own = isGesso(root) ? [] : placeHooks(root);
+        const switched = turnHooksOn(root);
+        if (switched)
+            console.log(switched);
         const left = eslint('--fix', ...(existsSync(join(root, 'eslint-suppressions.json')) ? ['--prune-suppressions'] : []));
-        return fixPython(root, readConfig(root)) || left;
+        if (own.length)
+            console.error(notOurs(own));
+        return fixPython(root, readConfig(root)) || left || (own.length ? 1 : 0);
     }
     if (command === 'baseline')
         return eslint('--suppress-all');

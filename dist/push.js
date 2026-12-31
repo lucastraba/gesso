@@ -9,7 +9,7 @@ import { check, summary } from "./check.js";
 import { parseConfig } from "./config.js";
 import { fileAt, git } from "./git.js";
 import { goesLive } from "./live.js";
-import { missing } from "./review.js";
+import { missing, secondChoice } from "./review.js";
 import { stateDir } from "./state.js";
 const BASELINE = 'eslint-suppressions.json';
 // Git sends one line per ref: <local ref> <local sha> <remote ref> <remote sha>. A deleted branch has only zeros.
@@ -31,17 +31,25 @@ export const projectOf = (root) => {
     return basename(remote || root).replace(/\.git$/, '');
 };
 const isMain = (ref) => /^refs\/heads\/(main|master)$/.test(ref);
-const pushBase = (root, { sha, ref, remote }) => {
-    const known = remote && isMain(ref) && spawnSync('git', ['cat-file', '-e', `${remote}^{commit}`], { cwd: root }).status === 0;
-    return known ? git(root, 'merge-base', remote, sha) : baseOf(root, sha);
+// What main on the remote holds at this moment, or null when it has none yet. Somebody may have pushed since the last fetch,
+// and a forced push would go over that.
+const mainNow = (root, { ref, remote }, address) => {
+    if (!isMain(ref) || !remote || /^0+$/.test(remote))
+        return null;
+    const isHere = () => spawnSync('git', ['cat-file', '-e', `${remote}^{commit}`], { cwd: root }).status === 0;
+    if (!isHere())
+        spawnSync('git', ['fetch', '-q', '--no-tags', '--no-write-fetch-head', address, remote], { cwd: root, timeout: 60_000 });
+    if (!isHere())
+        throw new Error(`Not pushed. ${ref} is at ${remote.slice(0, 7)} there, which this clone doesn't have. Fetch, look at what is new, and push again.`);
+    return remote;
 };
-// Whether this push goes around the pull request its project asks for. What main says now counts, so a push can't change the
-// rule and make use of it at once. GESSO_NO_PR="why" lets one through, and the reason is kept.
-const skipsPullRequest = (root, { sha, ref }, base) => {
-    if (base === null || !isMain(ref) || process.env.GESSO_NO_PR)
+// Whether this push goes around the pull request its project asks for. What main says now counts, so a push can neither change
+// the rule and make use of it at once, nor take main back to before it. GESSO_NO_PR="why" lets one through, and the reason is kept.
+const skipsPullRequest = (root, { sha, ref }, main) => {
+    if (main === null || !isMain(ref) || process.env.GESSO_NO_PR)
         return false;
     const says = (commit) => JSON.parse(fileAt(root, commit, 'gesso.json') ?? '{}').ships;
-    return (says(base) ?? says(sha)) === 'pull-request';
+    return (says(main) ?? says(sha)) === 'pull-request';
 };
 const PULL_REQUEST = `Not pushed. This project ships through pull requests, so main only moves when one is merged on GitHub.
 Push your work as a branch and open one: git push origin HEAD:refs/heads/<name>, then gh pr create --head <name>. Run pnpm gesso review before it is merged.
@@ -113,17 +121,20 @@ const record = (entry) => {
     mkdirSync(dirname(log), { recursive: true });
     appendFileSync(log, `${JSON.stringify({ at: new Date().toISOString(), host: hostname(), noReview: process.env.GESSO_NO_REVIEW, noPr: process.env.GESSO_NO_PR, ...entry })}\n`);
 };
-export const checkPush = async (root, packages, push) => {
+// address: the remote this goes to, by the name or the URL git was given.
+export const checkPush = async (root, packages, push, address = 'origin') => {
     const { sha, ref } = push;
     const project = projectOf(root);
-    const base = pushBase(root, push);
-    if (skipsPullRequest(root, push, base)) {
+    const now = mainNow(root, push, address);
+    const base = now === null ? baseOf(root, sha) : git(root, 'merge-base', now, sha);
+    if (skipsPullRequest(root, push, now ?? base)) {
         record({ project, sha, ref, checked: false, ok: false });
         return { ok: false, text: PULL_REQUEST };
     }
     const config = fileAt(root, sha, 'gesso.json');
     if (!config) {
-        const left = base !== null && fileAt(root, base, 'gesso.json') !== null;
+        const before = now ?? base;
+        const left = before !== null && fileAt(root, before, 'gesso.json') !== null;
         const reviewed = left ? checkReview(root, { sha, ref }, base) : [];
         const allowed = reviewed.every((outcome) => outcome.ok);
         record({ project, sha, ref, checked: false, ok: allowed });
@@ -143,6 +154,7 @@ export const checkPush = async (root, packages, push) => {
     record({ project, sha, tree: git(root, 'rev-parse', `${sha}^{tree}`), ref, checked: true, ok, seconds: (Date.now() - started) / 1000, ran: outcomes.map((outcome) => ({ name: outcome.name, ok: outcome.ok })) });
     const end = ok ? '' : '\nNot pushed. Fix the lines above (`pnpm gesso fix` does what can be done by itself), commit, push again.';
     const { reminders, live } = parseConfig(config);
-    const said = [...remind(pushedFiles(root, push, base), reminders), ...(ok && isMain(ref) ? goesLive(root, project, sha, live) : [])];
+    const steppedIn = ok && base !== null && isMain(ref) && !process.env.GESSO_NO_REVIEW ? secondChoice(root, project, base, sha) : null;
+    const said = [...remind(pushedFiles(root, push, base), reminders), ...(steppedIn ? [steppedIn] : []), ...(ok && isMain(ref) ? goesLive(root, project, sha, live) : [])];
     return { ok, text: `${[summary(outcomes), ...said].join('\n')}${end}` };
 };

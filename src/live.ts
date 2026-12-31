@@ -12,9 +12,12 @@ const inTheWay = (root: string, folder: string, sha: string): string | null => {
   if (!/^(main|master)$/.test(branch)) return `it is on ${branch ? `the branch ${branch}` : 'no branch'}`;
   const head = gitElsewhere(folder, 'rev-parse', 'HEAD');
   if (spawnSync('git', ['merge-base', '--is-ancestor', head, sha], { cwd: root }).status !== 0) return "it has commits that this push doesn't have";
-  const coming = new Set(git(root, 'diff', '--name-only', '-z', '--no-renames', head, sha).split('\0'));
+  const coming = new Set(git(root, 'diff', '--name-only', '-z', '--no-renames', head, sha).split('\0').filter(Boolean));
   const edited = gitElsewhere(folder, 'status', '--porcelain', '-z', '--no-renames', '--untracked-files=all').split('\0').map((line) => line.slice(3));
-  const [first, ...others] = edited.filter((file) => file && coming.has(file));
+  // Git doesn't replace a file with a folder of the same name, nor the other way round, while somebody's work is in there.
+  const folders = new Set([...coming].flatMap((file) => file.split('/').slice(0, -1).map((_, depth, parts) => parts.slice(0, depth + 1).join('/'))));
+  const isInTheWay = (file: string): boolean => coming.has(file) || folders.has(file) || file.split('/').some((_, depth, parts) => coming.has(parts.slice(0, depth).join('/')));
+  const [first, ...others] = edited.map((file) => file.replace(/\/$/, '')).filter((file) => file && isInTheWay(file));
   return first ? `it has uncommitted edits in ${first}${others.length ? ` and ${others.length} more` : ''}, which this push changes` : null;
 };
 

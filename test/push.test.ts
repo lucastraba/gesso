@@ -6,7 +6,7 @@ import { hostname, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, beforeEach, test } from 'node:test';
 import { checkLanguage, checkPush, parsePushes } from '../src/push.ts';
-import { review } from '../src/review.ts';
+import { describe, review } from '../src/review.ts';
 
 const world = mkdtempSync(join(tmpdir(), 'gesso-test-'));
 process.env.GESSO_STATE = join(world, 'state');
@@ -237,6 +237,51 @@ test('with a reason, a push goes past the pull request and the reason is kept', 
   assert.deepEqual(kept.filter((entry) => entry.sha === sha).map(({ noPr, ok }) => [noPr, ok]), [[undefined, false], ['GitHub is down and the page is broken', true]]);
 });
 
+// Until 0.6.1 the rule was read where the two histories meet, which for a push back to an older commit is that commit.
+test('taking main back to before the rule is a push to main as well, also when this clone has not fetched the rule', async () => {
+  const before = git('rev-parse', 'HEAD');
+  const rule = commit({ 'gesso.json': '{ "kinds": ["node"], "ships": "pull-request" }' });
+  git('push', '-q', 'origin', 'HEAD:main');
+  const back = (remote: string) => checkPush(root, root, { sha: before, ref: 'refs/heads/main', remote });
+  assert.match((await back(rule)).text, /ships through pull requests/);
+
+  const other = join(world, `other-${made}`);
+  execFileSync('git', ['clone', '-q', '--single-branch', `${root}.git`, other], { stdio: 'pipe' });
+  execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '--allow-empty', '-m', 'theirs'], { cwd: other });
+  execFileSync('git', ['push', '-q', 'origin', 'HEAD:main'], { cwd: other, stdio: 'pipe' });
+  const theirs = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: other, encoding: 'utf8' }).trim();
+  assert.match((await back(theirs)).text, /ships through pull requests/, 'it is fetched');
+  await assert.rejects(back('1'.repeat(40)), /Not pushed\. refs\/heads\/main is at 1111111 there/);
+});
+
+test('when the first reviewer could not answer, the push says it once more', async () => {
+  // Stand-ins for both programs. Codex fails the way it did sixty times in a row.
+  const bin = join(world, 'bin');
+  mkdirSync(bin, { recursive: true });
+  writeFileSync(join(bin, 'codex'), '#!/bin/sh\necho "bwrap: setting up uid map: Permission denied" >&2\nexit 1\n', { mode: 0o755 });
+  writeFileSync(join(bin, 'claude'), `#!/bin/sh\nproof=$(git tag -l --format='%(contents:subject)' review-proof)\necho "{\\"structured_output\\": {\\"proof\\": \\"$proof\\", \\"findings\\": []}}"\n`, { mode: 0o755 });
+  const { PATH, GESSO_REVIEWER, CODEX_THREAD_ID } = process.env;
+  delete process.env.GESSO_REVIEWER;
+  delete process.env.CODEX_THREAD_ID;
+  process.env.PATH = `${bin}:${PATH}`;
+  try {
+    const base = git('rev-parse', 'HEAD');
+    const sha = commit({ 'a.js': `${CLEAN}export const more = 1;\n` });
+    const done = review(root, `project-${made}`, base, sha);
+    assert.ok(done);
+    const warning = /\n!! CODEX DID NOT REVIEW THIS, claude did instead\..*\n {3}codex: bwrap: setting up uid map: Permission denied/;
+    assert.match(describe(done), /^Review of \w+ by claude: 0 findings/);
+    assert.match(describe(done), warning);
+    const verdict = await pushMain(sha);
+    assert.equal(verdict.ok, true, verdict.text);
+    assert.match(verdict.text, warning);
+  } finally {
+    process.env.PATH = PATH;
+    if (GESSO_REVIEWER !== undefined) process.env.GESSO_REVIEWER = GESSO_REVIEWER;
+    if (CODEX_THREAD_ID !== undefined) process.env.CODEX_THREAD_ID = CODEX_THREAD_ID;
+  }
+});
+
 test('the first push of a new project has no main to open a pull request against', async () => {
   const sha = commit({ 'gesso.json': '{ "kinds": ["node"], "ships": "pull-request" }' });
   git('update-ref', '-d', 'refs/remotes/origin/main');
@@ -272,6 +317,17 @@ test('a push to main says what goes live, and what keeps the folder there from m
     process.env.GIT_DIR = join(root, '.git');
     assert.deepEqual(await said(sha), [...both, `But ${folder} can't move forward by itself: it has uncommitted edits in b.md and 1 more, which this push changes.`]);
     delete process.env.GIT_DIR;
+    there('checkout', '-q', '.');
+    assert.deepEqual(await said(sha), [...both, `But ${folder} can't move forward by itself: it has uncommitted edits in a.md, which this push changes.`]);
+    rmSync(join(folder, 'a.md'));
+    // Until 0.6.1 only the same path counted, and git stops at these two as well.
+    writeFileSync(join(folder, 'notes'), 'mine\n');
+    mkdirSync(join(folder, 'plan.md'));
+    writeFileSync(join(folder, 'plan.md/one.md'), 'mine\n');
+    mkdirSync(join(root, 'notes'));
+    const inTheWay = commit({ 'notes/new.md': 'theirs\n', 'plan.md': 'theirs\n' });
+    assert.match((await said(inTheWay)).at(-1) ?? '', /uncommitted edits in notes and 1 more, which this push changes\.$/);
+    writeFileSync(join(folder, 'b.md'), 'mine\n');
     there('commit', '-qam', 'mine');
     assert.match((await said(sha)).at(-1) ?? '', /it has commits that this push doesn't have\.$/);
     there('checkout', '-q', '-b', 'trial', before);

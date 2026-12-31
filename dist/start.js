@@ -13,12 +13,37 @@ export const HOOKS = ['.githooks/pre-push', '.githooks/prepare-commit-msg'];
 const ownHook = (hook) => join(own, 'hooks', basename(hook));
 export const isGesso = (root) => existsSync(join(root, 'package.json')) && readPackage(root).name === 'gesso';
 export const oldHooks = (root) => HOOKS.filter((hook) => !existsSync(join(root, hook)) || readFileSync(join(root, hook), 'utf8') !== readFileSync(ownHook(hook), 'utf8'));
+// Every version of a gesso hook says so. One that doesn't was written for this project, and is never written over: a project
+// that joined before gesso had that hook may have brought its own since.
+const isOurs = (root, hook) => !existsSync(join(root, hook)) || readFileSync(join(root, hook), 'utf8').includes('This file belongs to gesso');
+export const ownHooks = (root) => HOOKS.filter((hook) => !isOurs(root, hook));
+export const notOurs = (hooks) => `${hooks.join(' and ')}: this project's own, so it was left as it is, and gesso's isn't there. Move what it does somewhere else (a check goes under steps in gesso.json), remove it, and run pnpm gesso fix`;
+// Gives back the hooks it left alone.
 export const placeHooks = (root) => {
+    const own = ownHooks(root);
     mkdirSync(join(root, '.githooks'), { recursive: true });
-    for (const hook of HOOKS) {
+    for (const hook of HOOKS.filter((one) => !own.includes(one))) {
         copyFileSync(ownHook(hook), join(root, hook));
         chmodSync(join(root, hook), 0o755);
     }
+    return own;
+};
+// `pnpm install` switches the hooks on, through "prepare". `pnpm add` in a fresh clone doesn't, and every commit and push from
+// there then meets no hook at all, without a word (31 Dec 2026). A copy without .git has nothing to switch on, and nobody
+// pushes from the clone of a build machine.
+export const hooksAreOff = (root) => {
+    if (process.env.CI || !existsSync(join(root, '.git')))
+        return false;
+    const folder = spawnSync('git', ['rev-parse', '--git-path', 'hooks'], { cwd: root, encoding: 'utf8' });
+    return folder.status === 0 && basename(folder.stdout.trim()) !== '.githooks';
+};
+// Gives back what it changed, to be said.
+export const turnHooksOn = (root) => {
+    if (!hooksAreOff(root))
+        return null;
+    const before = spawnSync('git', ['config', 'core.hooksPath'], { cwd: root, encoding: 'utf8' }).stdout.trim();
+    git(root, 'config', 'core.hooksPath', '.githooks');
+    return `Git runs the hooks in .githooks from now on in this clone${before ? `, and no longer the ones in ${before}` : ''}.`;
 };
 const filesOf = (root) => git(root, 'ls-files', '--cached', '--others', '--exclude-standard').split('\n').filter(Boolean);
 const starter = (name) => ({

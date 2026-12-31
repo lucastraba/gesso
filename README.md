@@ -15,7 +15,7 @@ A project joins with a pinned version of this repo, a `gesso.json` that says wha
 | `pnpm dlx github:lucastraba/gesso join` | brings the current folder in: an empty one (after `git init`) gets a strict TypeScript start with one test, an existing project gets the checks with its test count measured |
 | `pnpm gesso check` | everything: lint, types, the project's own steps, and the tests, counted |
 | `pnpm gesso check --quick` | lint, types and the quick steps, which is what a push waits for |
-| `pnpm gesso fix` | what the linter can fix by itself, and the current hooks |
+| `pnpm gesso fix` | what the linter can fix by itself, and the current hooks, switched on. A hook the project wrote itself is left alone and named |
 | `pnpm gesso baseline` | after moving to a new version: count what its new rules find here |
 | `pnpm gesso review` | a fresh agent reads what isn't on `main` yet |
 | `pnpm gesso answer 2 "…"` | what was done about finding 2, or why it isn't a problem |
@@ -25,8 +25,8 @@ A project joins with a pinned version of this repo, a `gesso.json` that says wha
 - **The count of old mistakes only goes down.** What a project already breaks when a rule arrives is recorded per file in `eslint-suppressions.json`. A push that raises a count is stopped. Only a new gesso version may record violations of a rule the project didn't have.
 - **A test run has to say how many tests passed.** `gesso.json` names the fewest it accepts. An exit code of 0 isn't enough: one project's full check left out 336 Python tests and passed, and `pnpm test` in another ran none of its 420.
 - **The push check looks at the commit, not the working folder** (`src/push.ts`), because several agents share the checkouts.
-- **Code is reviewed before it reaches `main`** (`src/review.ts`), by an agent that didn't write it: Codex, or Claude when Codex wrote it or can't answer. The push waits until every blocking finding has an answer. The reviewer has to bring back a word it can only read from the commits, because a sandbox that can't run anything otherwise passes for "no findings". There is one round: a fix of up to 150 lines doesn't start another, unless it silences a rule, skips a test or changes what is checked. Prose needs no review, and neither does a branch. If nobody can review, `GESSO_NO_REVIEW="why" git push` goes through and the reason is kept.
-- **Every project says how it ships** (`ships`). With `"pull-request"`, a push to `main` is stopped and told to become a branch and a pull request. What `main` says at that moment counts, so a push can't change the rule and use it. If it can't wait, `GESSO_NO_PR="why" git push` goes through and the reason is kept. A merge on GitHub never meets the hook, and so no review either: run `pnpm gesso review` on the branch first.
+- **Code is reviewed before it reaches `main`** (`src/review.ts`), by an agent that didn't write it: Codex, or Claude when Codex wrote it or can't answer. The push waits until every blocking finding has an answer. The reviewer has to bring back a word it can only read from the commits, because a sandbox that can't run anything otherwise passes for "no findings". When Codex couldn't answer, the review and the push both end by saying so, with its error: sixty reviews in a row once fell to Claude without anybody noticing. There is one round: a fix of up to 150 lines doesn't start another, unless it silences a rule, skips a test or changes what is checked. Prose needs no review, and neither does a branch. If nobody can review, `GESSO_NO_REVIEW="why" git push` goes through and the reason is kept.
+- **Every project says how it ships** (`ships`). With `"pull-request"`, a push to `main` is stopped and told to become a branch and a pull request. What `main` on GitHub says at that moment counts, so a push can't change the rule and use it, nor take `main` back to before it. If it can't wait, `GESSO_NO_PR="why" git push` goes through and the reason is kept. A merge on GitHub never meets the hook, and so no review either: run `pnpm gesso review` on the branch first.
 - **A push to `main` says what goes live** (`live`, `src/live.ts`), and whether the folder it runs from can follow by itself. That one is said, not enforced.
 - **New code is TypeScript.** A new `.js` file is stopped, unless its first lines say what can only load JavaScript: `// gesso: js -- why`. Files that were JavaScript already stay until somebody converts them.
 - **An exception needs a written reason**, on the line itself: `// eslint-disable-next-line <rule> -- why`.
@@ -51,16 +51,17 @@ A project joins with a pinned version of this repo, a `gesso.json` that says wha
 
 ## Which conversation
 
-Most of these commits are made by agents in [T3 Code](https://github.com/pingdotgg/t3code), and why something was done is in the thread. So a commit made in a thread ends with its id, and nothing else is added:
+Most of these commits are made by agents in [T3 Code](https://github.com/pingdotgg/t3code), and why something was done is in the thread. So a commit made in a thread ends with its id. Nothing else is added, and every other byte of the message stays as it was:
 
 ```
 T3-Thread: 0f8fad5b-d9cb-469f-a165-70867728950e
 ```
 
 - T3 tells most agents the id. Where it doesn't, Codex and Hermes still know their own session, which T3 keeps beside the thread (`nativeThreadRef`). Then the line reads `T3-Thread: codex <session>` or `T3-Thread: hermes <session>`.
-- A commit has one such line. Amended, rebased or cherry-picked, it keeps the one it has, and one without doesn't get any by being moved.
-- Only where `gesso.json` says `"public": false`. A project that will be published says `true` from the start, because its history goes along.
-- A message typed in an editor gets none. The hook (`hooks/prepare-commit-msg`) would have to write before the message is there, and closing the editor would no longer call the commit off.
+- A commit is made in one thread and gets one line. Rebased, cherry-picked, amended with `--amend --no-edit` or in an editor, or copied with `-C`, it keeps the one it has, and one without doesn't get any. With `--amend -m` the message is new and names the thread it was written in, because git doesn't tell the hook that it amends.
+- Commits squashed in a rebase keep the line of each, also when it is the same one twice: every one of those conversations is part of the result. The command below shows the last. `git log --grep='T3-Thread: <id>'` finds them all.
+- Only where `gesso.json` says `"public": false`, at the top level. A project that will be published says `true` from the start, because its history goes along.
+- A message typed in an editor gets none. The hook (`hooks/prepare-commit-msg`) would have to write before the message is there, and closing the editor would no longer call the commit off. Nor does a message in which every line starts with `#`, because git may be about to call that one off.
 
 `git log --format='%h %s %(trailers:key=T3-Thread,valueonly)'` lists them.
 
@@ -73,6 +74,8 @@ T3-Thread: 0f8fad5b-d9cb-469f-a165-70867728950e
 - `pnpm test` in an Nx workspace may run only what changed, which on `main` is nothing. Name the project's own test command in `gesso.json`.
 
 ## Where it runs
+
+`pnpm install` switches the hooks on in a clone. `pnpm add` in a fresh one doesn't, so `pnpm gesso check` fails where Git doesn't run them, and `pnpm gesso fix` switches them on. Where `CI` is set, nobody looks: nothing is pushed from there.
 
 The push hook runs the quick part on the machine that pushes. After a push to `main`, another machine runs all of it on a clean copy (a private script). gesso itself doesn't use GitHub Actions.
 

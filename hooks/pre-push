@@ -11,7 +11,7 @@ for packages in "$root" "$main"; do
   version=$(sed -n 's/^ *"version": *"\([^"]*\)".*/\1/p' "$gesso/package.json" | head -n 1)
   # pnpm shortens the address it was given to github:lucastraba/gesso#v1.2.3.
   if git show HEAD:package.json | grep -qE "lucastraba/gesso(\.git)?#v$version\""; then
-    GESSO_PACKAGES="$packages" exec node "$gesso/dist/cli.js" push
+    GESSO_PACKAGES="$packages" exec node "$gesso/dist/cli.js" push "$@"
   fi
 done
 echo "Not pushed: the gesso installed here isn't the one this commit asks for. Run pnpm install and push again." >&2
