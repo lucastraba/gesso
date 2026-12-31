@@ -202,6 +202,7 @@ test('every other byte of the message stays as it was', () => {
     ['\n\n  Title\n\n\n\n', `\n\n  Title\n\n${line}\n\n\n\n`],
     ['Title\r\n\r\nFixes: #12\r\n', `Title\r\n\r\nFixes: #12\r\n${line}\r\n`],
     ['Title\r\n\r\nText\r\n\r\n', `Title\r\n\r\nText\r\n\r\n${line}\r\n\r\n`],
+    ['#11 Fix the range', `#11 Fix the range\n\n${line}`],
     ['Título à\n\nСсылка: 链接 🧵\n', `Título à\n\nСсылка: 链接 🧵\n\n${line}\n`],
   ];
   for (const [before, after] of cases) assert.equal(hook(bytes(before)), bytes(after));

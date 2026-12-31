@@ -15,7 +15,7 @@ import { git } from './git.ts';
 import { baseOf, checkPush, parsePushes, projectOf } from './push.ts';
 import { fixPython } from './python.ts';
 import { answer, describe, review } from './review.ts';
-import { isGesso, joinProject, notOurs, placeHooks, turnHooksOn } from './start.ts';
+import { isGesso, joinProject, notOurs, placeHooks, renewPrepare, turnHooksOn } from './start.ts';
 
 const [command, ...options] = process.argv.slice(2);
 const root = git(process.cwd(), 'rev-parse', '--show-toplevel');
@@ -66,11 +66,11 @@ const main = async (): Promise<number> => {
   }
   if (command === 'fix') {
     const own = isGesso(root) ? [] : placeHooks(root);
-    const hooks = turnHooksOn(root);
-    if (hooks.on && hooks.said) console.log(hooks.said);
+    renewPrepare(root);
+    const off = turnHooksOn(root);
     const left = eslint('--fix', ...(existsSync(join(root, 'eslint-suppressions.json')) ? ['--prune-suppressions'] : []));
     const python = fixPython(root, readConfig(root));
-    const unsettled = [...(own.length ? [notOurs(own)] : []), ...(hooks.on || !hooks.said ? [] : [hooks.said])];
+    const unsettled = [...(own.length ? [notOurs(own)] : []), ...(off ? [off] : [])];
     if (unsettled.length) console.error(unsettled.join('\n'));
     return python || left || (unsettled.length ? 1 : 0);
   }

@@ -24,7 +24,7 @@ An agent can forget the check or the review and still say it is done. The push c
 | `pnpm dlx github:lucastraba/gesso join` | brings the current folder in: an empty one (after `git init`) gets a strict TypeScript start with one test, an existing project gets the checks with its test count measured |
 | `pnpm gesso check` | everything: lint, types, the project's own steps, and the tests, counted |
 | `pnpm gesso check --quick` | lint, types and the quick steps, which is what a push waits for |
-| `pnpm gesso fix` | what the linter can fix by itself, and the current hooks, switched on. A hook the project wrote itself is left alone and named |
+| `pnpm gesso fix` | what the linter can fix by itself, and the current hooks, switched on. A hook that somebody else wrote is left alone and named |
 | `pnpm gesso baseline` | after moving to a new version: count what its new rules find here |
 | `pnpm gesso review` | a fresh agent reads what isn't on `main` yet |
 | `pnpm gesso answer 2 "…"` | what was done about finding 2, or why it isn't a problem |
@@ -70,7 +70,7 @@ T3-Thread: 0f8fad5b-d9cb-469f-a165-70867728950e
 - A commit is made in one thread and gets one line. Rebased, cherry-picked, amended with `--amend --no-edit` or in an editor, or copied with `-C`, it keeps the one it has, and one without doesn't get any. With `--amend -m` the message is new and names the thread it was written in, because git doesn't tell the hook that it amends.
 - Commits squashed in a rebase keep the line of each, also when it is the same one twice: every one of those conversations is part of the result. The command below shows the last. `git log --grep='T3-Thread: <id>'` finds them all.
 - Only where `gesso.json` says `"public": false`, at the top level. A project that will be published says `true` from the start, because its history goes along.
-- A message typed in an editor gets none. The hook (`hooks/prepare-commit-msg`) would have to write before the message is there, and closing the editor would no longer call the commit off. Nor does a message in which every line starts with `#`, because git may be about to call that one off.
+- A message typed in an editor gets none. The hook (`hooks/prepare-commit-msg`) would have to write before the message is there, and closing the editor would no longer call the commit off. Nor does a message in which every line is a comment, because git may be about to call that one off. `#12 Fix the range` is a title.
 
 `git log --format='%h %s %(trailers:key=T3-Thread,valueonly)'` lists them.
 
@@ -84,7 +84,11 @@ T3-Thread: 0f8fad5b-d9cb-469f-a165-70867728950e
 
 ## Where it runs
 
-`pnpm install` switches the hooks on in a clone. `pnpm add` in a fresh one doesn't, so `pnpm gesso check` fails where Git doesn't run them, and `pnpm gesso fix` switches them on, unless that would switch off hooks somebody else put there. Where `CI` is set, nobody looks: nothing is pushed from there.
+`pnpm install` switches the hooks on in a clone (`"prepare": "node .githooks/switch-on"`), and fails when it can't. Hooks that a clone has already, its own or through `core.hooksPath`, are never switched off: it names them and leaves gesso's off. `pnpm add` in a fresh clone doesn't run `prepare`, so `pnpm gesso check` fails where Git doesn't run the hooks, and `pnpm gesso fix` switches them on. Where `CI` is set, neither fails: nothing is pushed from there.
+
+A push is checked by the gesso that the pushed commit asks for, whatever is checked out. If another one is installed, the push stops.
+
+It runs on Node 22.13, and from 24 on. The start that `join` writes for a new project asks for 24.2.
 
 The push hook runs the quick part on the machine that pushes. After a push to `main`, another machine runs all of it on a clean copy (a private script). gesso itself doesn't use GitHub Actions.
 

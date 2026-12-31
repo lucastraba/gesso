@@ -1,0 +1,45 @@
+#!/usr/bin/env node
+// Makes Git run the hooks in this folder. `pnpm install` does it through "prepare", because Git takes no hooks from a repository
+// by itself. Whoever has hooks of their own in this clone keeps them, and is told.
+//   node .githooks/switch-on          switches them on
+//   node .githooks/switch-on --look   changes nothing, and fails when they are off
+// This file belongs to gesso: `pnpm gesso fix` puts the current one here. It needs no packages, because an install for production
+// leaves gesso out, and it is JavaScript that runs both as a module and not, whatever the project is.
+const { spawnSync } = process.getBuiltinModule('node:child_process');
+const { existsSync, readdirSync, realpathSync } = process.getBuiltinModule('node:fs');
+const { resolve } = process.getBuiltinModule('node:path');
+
+const git = (...args) => {
+  const { status, stdout, stderr, error } = spawnSync('git', args, { encoding: 'utf8' });
+  return { ok: status === 0, out: (stdout ?? '').trim(), why: (stderr || error?.message || '').trim() };
+};
+
+// What is wrong, or null. others: hooks that would stop running.
+const look = () => {
+  const used = git('rev-parse', '--git-path', 'hooks');
+  if (!used.ok) return { said: `Git can't say where its hooks are: ${used.why}`, others: false };
+  const [folder, own] = [resolve(used.out), resolve('.githooks')];
+  if (existsSync(folder) && realpathSync(folder) === realpathSync(own)) return null;
+  const then = 'If nobody needs them, or once what they do is in .githooks: git config core.hooksPath .githooks';
+  const set = git('config', 'core.hooksPath').out;
+  if (set) return { said: `This clone takes its hooks from ${set} (core.hooksPath), so the ones of this project stay off and nothing checks what is pushed from here. ${then}`, others: true };
+  const names = existsSync(folder) ? readdirSync(folder).filter((name) => !name.endsWith('.sample')) : [];
+  if (names.length) return { said: `This clone has hooks of its own (${names.join(', ')} in ${used.out}), so the ones of this project stay off and nothing checks what is pushed from here. ${then}`, others: true };
+  return { said: "Git doesn't run the hooks in this clone, so nothing checks what is pushed from here", others: false };
+};
+
+const isLook = process.argv.includes('--look');
+// Without .git this is a copy, an archive or a package, and nobody pushes from it.
+const off = existsSync('.git') ? look() : null;
+if (off && (isLook || off.others)) {
+  console.error(off.said);
+  process.exitCode = isLook ? 1 : 0;
+} else if (off) {
+  const done = git('config', 'core.hooksPath', '.githooks');
+  const left = done.ok ? look() : { said: done.why };
+  if (left) {
+    console.error(`The hooks of this project could not be switched on: ${left.said}`);
+    // Nobody pushes from a build machine either.
+    process.exitCode = process.env.CI ? 0 : 1;
+  }
+}

@@ -68,18 +68,20 @@ test('a clone whose hooks are off fails the check, and fix switches them on', as
     write('eslint.config.js', 'export default [];\n');
     const said = async () => (await check(root, true)).find(({ name }) => name === 'push hook')?.output;
     const fix = () => spawnSync(process.execPath, [join(import.meta.dirname, '../src/cli.ts'), 'fix'], { cwd: root, encoding: 'utf8' });
-    assert.match(await said() ?? '', /doesn't run the hooks in this clone/);
+    assert.match(await said() ?? '', /doesn't run the hooks in this clone.*\nTo switch them on: pnpm gesso fix$/);
     // Somebody's own hooks would stop running, as with join.
     mkdirSync(join(root, '.git/hooks'), { recursive: true });
     write('.git/hooks/post-commit', '#!/bin/sh\n');
     const stopped = fix();
     assert.equal(stopped.status, 1);
-    assert.match(stopped.stderr, /Git runs other hooks in this clone, so gesso's stay off: post-commit in /);
-    assert.match(await said() ?? '', /doesn't run the hooks/);
+    assert.match(stopped.stderr, /hooks of its own \(post-commit in /);
+    assert.match(await said() ?? '', /hooks of its own/);
     rmSync(join(root, '.git/hooks/post-commit'));
-    // A folder of the same name somewhere else, or one that is gone.
+    // A folder of the same name somewhere else, or one that is gone. It was set by somebody, so it is theirs to change.
     execFileSync('git', ['config', 'core.hooksPath', '/gone/.githooks'], { cwd: root });
-    assert.match(await said() ?? '', /doesn't run the hooks/);
+    assert.equal(fix().status, 1);
+    assert.match(await said() ?? '', /takes its hooks from \/gone\/\.githooks/);
+    execFileSync('git', ['config', '--unset', 'core.hooksPath'], { cwd: root });
     fix();
     assert.equal(execFileSync('git', ['config', 'core.hooksPath'], { cwd: root, encoding: 'utf8' }).trim(), '.githooks');
     assert.equal(await said(), undefined);
@@ -90,9 +92,9 @@ test('a clone whose hooks are off fails the check, and fix switches them on', as
     execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '--allow-empty', '-m', 'start'], { cwd: root });
     execFileSync('git', ['worktree', 'add', '-q', '--detach', copy], { cwd: root });
     placeHooks(copy);
-    assert.equal(hooksAreOff(copy), true);
+    assert.match(hooksAreOff(copy) ?? '', /takes its hooks from/);
     execFileSync('git', ['config', 'core.hooksPath', '.githooks'], { cwd: root });
-    assert.equal(hooksAreOff(copy), false);
+    assert.equal(hooksAreOff(copy), null);
     execFileSync('git', ['config', '--unset', 'core.hooksPath'], { cwd: root });
     process.env.CI = '1';
     assert.equal(await said(), undefined, 'nobody pushes from the clone of a build machine');
@@ -123,7 +125,7 @@ test('a failed install leaves an empty folder empty, so that the next try starts
 test('an existing project keeps its own prepare step', () => {
   write('package.json', '{ "name": "old", "scripts": { "prepare": "make types", "check": "tsc && ./more.sh", "test": "x" } }');
   const said = joinProject(root).join('\n');
-  assert.equal(JSON.parse(read('package.json')).scripts.prepare, '(git config core.hooksPath .githooks || true) && make types');
+  assert.equal(JSON.parse(read('package.json')).scripts.prepare, 'node .githooks/switch-on && make types');
   assert.equal(JSON.parse(read('package.json')).packageManager, 'pnpm@11.11.0');
   assert.match(said, /"pnpm check" was "tsc && \.\/more\.sh"/);
 });
@@ -163,7 +165,66 @@ test("a hook in Git's own folder would stop running, so it is named first", () =
   assert.throws(() => joinProject(root), /\.git\/hooks\/pre-commit/);
 });
 
-test('the hook only runs the gesso that the commit asks for', () => {
+// Found by Codex in Wordhoard, which strangers clone: "prepare" set core.hooksPath over what was there, and passed when it couldn't.
+test('an install switches the hooks on, but never somebody else\'s off, and fails when it can not', () => {
+  const config = () => spawnSync('git', ['config', '--local', 'core.hooksPath'], { cwd: root, encoding: 'utf8' }).stdout.trim();
+  const install = (env = {}) => {
+    const { status, stderr } = spawnSync(process.execPath, ['.githooks/switch-on'], { cwd: root, encoding: 'utf8', env: { ...process.env, CI: '', ...env } });
+    return { status, stderr };
+  };
+  placeHooks(root);
+  for (const type of ['module', 'commonjs']) {
+    write('package.json', `{ "type": "${type}" }`);
+    assert.deepEqual(install(), { status: 0, stderr: '' });
+    assert.equal(config(), '.githooks');
+    execFileSync('git', ['config', '--unset', 'core.hooksPath'], { cwd: root });
+  }
+  mkdirSync(join(root, '.git/hooks'), { recursive: true });
+  write('.git/hooks/pre-commit', '#!/bin/sh\n');
+  assert.equal(install().status, 0);
+  assert.match(install().stderr, /hooks of its own \(pre-commit in/);
+  assert.equal(config(), '');
+  rmSync(join(root, '.git/hooks/pre-commit'));
+  execFileSync('git', ['config', 'core.hooksPath', '/dev/null'], { cwd: root });
+  assert.equal(install().status, 0);
+  assert.match(install().stderr, /takes its hooks from \/dev\/null/);
+  assert.equal(config(), '/dev/null');
+  execFileSync('git', ['config', '--unset', 'core.hooksPath'], { cwd: root });
+
+  chmodSync(join(root, '.git'), 0o555); // Git can't put its lock beside the config
+  try {
+    assert.equal(install().status, 1);
+    assert.match(install().stderr, /could not be switched on: .*config/);
+    assert.equal(install({ CI: 'true' }).status, 0);
+  } finally {
+    chmodSync(join(root, '.git'), 0o755);
+  }
+  rmSync(join(root, '.git'), { recursive: true });
+  assert.deepEqual(install(), { status: 0, stderr: '' }, 'an archive or a package');
+});
+
+test('fix renews the old "prepare" and leaves the rest of it', async () => {
+  placeHooks(root);
+  write('gesso.json', '{ "kinds": ["node"], "ships": "main" }');
+  write('eslint.config.js', 'export default [];\n');
+  for (const [before, after] of [
+    ['git config core.hooksPath .githooks || true', 'node .githooks/switch-on'],
+    ['git config core.hooksPath .githooks || exit 0', 'node .githooks/switch-on'],
+    ['(git config core.hooksPath .githooks || true) && tsc', 'node .githooks/switch-on && tsc'],
+  ]) {
+    write('package.json', `{\n    "type": "module",\n  "scripts": { "prepare": "${before}" }\n}\n`);
+    assert.match((await check(root, true)).find(({ name }) => name === 'push hook')?.output ?? '', /from before gesso 0\.6\.2/);
+    spawnSync(process.execPath, [join(import.meta.dirname, '../src/cli.ts'), 'fix'], { cwd: root });
+    assert.equal(read('package.json'), `{\n    "type": "module",\n  "scripts": { "prepare": "${after}" }\n}\n`);
+  }
+});
+
+// Rug Pull, 31 Dec 2026: with pnpm's hoisted layout the command is a link to this file, and "gesso" could not be started.
+test('the command can be started as it lies in the repository', () => {
+  assert.match(execFileSync('git', ['ls-files', '-s', 'dist/cli.js', 'hooks'], { cwd: join(import.meta.dirname, '..'), encoding: 'utf8' }), /^(100755 .*\n){4}$/);
+});
+
+test('the hook only runs the gesso that the pushed commit asks for', () => {
   const pin = (address: string) => {
     write('package.json', `{ "devDependencies": { "gesso": "${address}" } }`);
     execFileSync('git', ['add', 'package.json'], { cwd: root });
@@ -174,14 +235,23 @@ test('the hook only runs the gesso that the commit asks for', () => {
   write('node_modules/gesso/dist/cli.js', "console.log('checked');\n");
   write('pnpm-lock.yaml', '');
   placeHooks(root);
-  const push = () => spawnSync('sh', [join(root, '.githooks/pre-push')], { cwd: root, encoding: 'utf8' });
+  const zeros = '0'.repeat(40);
+  const at = (commit: string) => execFileSync('git', ['rev-parse', commit], { cwd: root, encoding: 'utf8' }).trim();
+  const push = (...lines: string[]) => spawnSync('sh', [join(root, '.githooks/pre-push'), 'origin', 'somewhere'], { cwd: root, encoding: 'utf8', input: (lines.length ? lines : [`refs/heads/main ${at('HEAD')} refs/heads/main ${zeros}`]).map((line) => `${line}\n`).join('') });
   for (const address of ['github:lucastraba/gesso#v1.2.3', 'git+https://github.com/lucastraba/gesso.git#v1.2.3']) {
     pin(address);
     assert.equal(push().stdout, 'checked\n', address);
   }
   pin('github:lucastraba/gesso#v1.3.0');
   assert.equal(push().status, 1);
-  assert.match(push().stderr, /pnpm install/);
+  assert.match(push().stderr, /asks for \(1\.3\.0\)[\s\S]*pnpm install/);
+  // Until 0.6.2 the version was read from what is checked out, whatever was pushed.
+  const older = `refs/heads/release ${at('HEAD~1')} refs/heads/main ${zeros}`;
+  assert.equal(push(older).stdout, 'checked\n');
+  assert.equal(push(older, `refs/heads/main ${at('HEAD')} refs/heads/next ${zeros}`).status, 1);
+  execFileSync('git', ['checkout', '-q', '-b', 'other', 'HEAD~1'], { cwd: root });
+  assert.equal(push(`refs/heads/main ${at('main')} refs/heads/main ${zeros}`).status, 1, 'the gesso here is right for what is checked out only');
+  for (const nothing of [`(delete) ${zeros} refs/heads/old ${at('main')}`, `refs/tags/v1 ${at('main')} refs/tags/v1 ${zeros}`]) assert.deepEqual([push(nothing).status, push(nothing).stdout], [0, '']);
 });
 
 test('a tsconfig that refers to others is followed, and read the way TypeScript reads it', () => {

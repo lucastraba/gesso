@@ -5,7 +5,7 @@ import { delimiter, dirname, join } from 'node:path';
 import { readConfig } from "./config.js";
 import { countPassed } from "./count.js";
 import { ruffArgs } from "./python.js";
-import { hooksAreOff, isGesso, notOurs, oldHooks, ownHooks } from "./start.js";
+import { hasOldPrepare, hooksAreOff, isGesso, notOurs, oldHooks, ownHooks } from "./start.js";
 const eslintBin = join(dirname(createRequire(import.meta.url).resolve('eslint/package.json')), 'bin/eslint.js');
 const run = (name, command, root, shell = false) => new Promise((resolve) => {
     const started = Date.now();
@@ -37,10 +37,12 @@ export const check = async (root, quick) => {
     ]);
     const own = isGesso(root) ? [] : ownHooks(root);
     const old = isGesso(root) ? [] : oldHooks(root).filter((hook) => !own.includes(hook));
+    const off = hooksAreOff(root);
     const wrong = [
         ...(own.length ? [notOurs(own)] : []),
         ...(old.length ? [`${old.join(' and ')}: not what this version of gesso brings. Run pnpm gesso fix, and commit it`] : []),
-        ...(hooksAreOff(root) ? ["Git doesn't run the hooks in this clone, so nothing checks what is pushed from here. Run pnpm gesso fix"] : []),
+        ...(hasOldPrepare(root) ? ['"prepare" in package.json is the one from before gesso 0.6.2. Run pnpm gesso fix, and commit it'] : []),
+        ...(off ? [`${off}\nTo switch them on: pnpm gesso fix`] : []),
     ];
     if (wrong.length)
         outcomes.push({ name: 'push hook', ok: false, seconds: 0, output: wrong.join('\n') });

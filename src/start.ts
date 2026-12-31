@@ -1,7 +1,7 @@
 // gesso join: brings a project in. An empty folder gets a strict TypeScript start with one test; a project that exists gets
 // the checks as they are, with what it already breaks counted.
 import { spawnSync } from 'node:child_process';
-import { chmodSync, copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { basename, join, relative } from 'node:path';
 import ts from 'typescript';
 import { countPassed } from './count.ts';
@@ -12,8 +12,8 @@ type Package = { name?: string; version?: string; packageManager?: string; scrip
 const own = join(import.meta.dirname, '..');
 const readPackage = (folder: string): Package => JSON.parse(readFileSync(join(folder, 'package.json'), 'utf8')) as Package;
 
-// The push check, and the line that says which conversation a commit comes from.
-export const HOOKS = ['.githooks/pre-push', '.githooks/prepare-commit-msg'];
+// The push check, the line that says which conversation a commit comes from, and what makes Git run the two.
+export const HOOKS = ['.githooks/pre-push', '.githooks/prepare-commit-msg', '.githooks/switch-on'];
 const ownHook = (hook: string): string => join(own, 'hooks', basename(hook));
 export const isGesso = (root: string): boolean => existsSync(join(root, 'package.json')) && readPackage(root).name === 'gesso';
 // Git passes over a hook that isn't executable.
@@ -38,32 +38,22 @@ export const placeHooks = (root: string): string[] => {
   return own;
 };
 
-// Where Git looks for hooks in this clone.
-const hooksFolder = (root: string): string => git(root, 'rev-parse', '--path-format=absolute', '--git-path', 'hooks');
-const hooksPath = (root: string): string => spawnSync('git', ['config', 'core.hooksPath'], { cwd: root, encoding: 'utf8' }).stdout.trim();
-// What stops running once Git looks in .githooks.
-const otherHooks = (root: string): string[] => {
-  const folder = hooksFolder(root);
-  return existsSync(folder) ? readdirSync(folder).filter((name) => !name.endsWith('.sample')) : [];
+// Whether Git runs the hooks in .githooks, and switching them on, is up to hooks/switch-on, which every project has a copy of.
+const switchOn = (root: string, ...args: string[]): string => spawnSync(process.execPath, [ownHook('switch-on'), ...args], { cwd: root, encoding: 'utf8' }).stderr.trim();
+// `pnpm add` in a fresh clone doesn't run "prepare", and every commit and push from there then meets no hook at all, without a
+// word (31 Dec 2026). Why they are off, or null. Nobody pushes from the clone of a build machine.
+export const hooksAreOff = (root: string): string | null => (process.env.CI ? null : switchOn(root, '--look') || null);
+export const turnHooksOn = (root: string): string | null => {
+  switchOn(root);
+  return hooksAreOff(root);
 };
 
-// `pnpm install` switches the hooks on, through "prepare". `pnpm add` in a fresh clone doesn't, and every commit and push from
-// there then meets no hook at all, without a word (31 Dec 2026). A copy without .git has nothing to switch on, and nobody
-// pushes from the clone of a build machine. Only this checkout's own folder counts, because that is the one oldHooks looks at.
-export const hooksAreOff = (root: string): boolean => {
-  if (process.env.CI || !existsSync(join(root, '.git'))) return false;
-  const [used, own] = [hooksFolder(root), join(root, '.githooks')];
-  return !existsSync(used) || !existsSync(own) || realpathSync(used) !== realpathSync(own);
-};
-// Says what it did, or which hooks somebody has to settle first.
-export const turnHooksOn = (root: string): { on: boolean; said: string | null } => {
-  if (!hooksAreOff(root)) return { on: true, said: null };
-  const others = otherHooks(root);
-  if (others.length) {
-    return { on: false, said: `Git runs other hooks in this clone, so gesso's stay off: ${others.join(', ')} in ${hooksFolder(root)}. Move what they do to .githooks/ or drop it, then: git config core.hooksPath .githooks` };
-  }
-  git(root, 'config', 'core.hooksPath', '.githooks');
-  return { on: true, said: 'Git runs the hooks in .githooks from now on in this clone.' };
+// Until 0.6.2 "prepare" set core.hooksPath over whatever was there, and passed when it couldn't. Strangers clone public projects.
+export const PREPARE = 'node .githooks/switch-on';
+const OLD_PREPARE = /\(git config core\.hooksPath \.githooks \|\| (?:true|exit 0)\)|git config core\.hooksPath \.githooks \|\| (?:true|exit 0)/;
+export const hasOldPrepare = (root: string): boolean => existsSync(join(root, 'package.json')) && OLD_PREPARE.test(readPackage(root).scripts?.prepare ?? '');
+export const renewPrepare = (root: string): void => {
+  if (hasOldPrepare(root)) writeFileSync(join(root, 'package.json'), readFileSync(join(root, 'package.json'), 'utf8').replace(OLD_PREPARE, PREPARE));
 };
 
 const filesOf = (root: string): string[] => git(root, 'ls-files', '--cached', '--others', '--exclude-standard').split('\n').filter(Boolean);
@@ -129,8 +119,10 @@ const pnpm = (root: string, ...args: string[]): string => {
 
 // What a project already has of its own is for whoever joins it to keep or drop, so nothing is touched before that is settled.
 const inTheWay = (root: string): string[] => {
-  const hooks = hooksPath(root);
-  const local = hooks ? [] : otherHooks(root);
+  const hooks = spawnSync('git', ['config', 'core.hooksPath'], { cwd: root, encoding: 'utf8' }).stdout.trim();
+  // Hooks in Git's own folder stop running once core.hooksPath points elsewhere.
+  const folder = git(root, 'rev-parse', '--path-format=absolute', '--git-path', 'hooks');
+  const local = hooks || !existsSync(folder) ? [] : readdirSync(folder).filter((name) => !name.endsWith('.sample'));
   return [
     ...readdirSync(root).filter((file) => /^(eslint\.config\.[cm]?[jt]s|\.eslintrc.*|\.oxlintrc\.json)$/.test(file))
       .map((file) => `${file}: move it away. Afterwards put the rules worth keeping behind the shared ones: export default [...lint(import.meta.dirname), …]`),
@@ -180,7 +172,7 @@ export const joinProject = (root: string): string[] => {
   settings.packageManager ??= `pnpm@${pnpm(root, '--version')}`;
   const old = settings.scripts?.check;
   const prepare = settings.scripts?.prepare;
-  settings.scripts = { ...settings.scripts, prepare: prepare ? `(git config core.hooksPath .githooks || true) && ${prepare}` : 'git config core.hooksPath .githooks || true', check: 'gesso check' };
+  settings.scripts = { ...settings.scripts, prepare: prepare ? `${PREPARE} && ${prepare}` : PREPARE, check: 'gesso check' };
   write('package.json', `${JSON.stringify(settings, null, 2)}\n`);
   git(root, 'config', 'core.hooksPath', '.githooks');
   return [

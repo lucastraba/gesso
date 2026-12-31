@@ -35,6 +35,7 @@ const hook = readFileSync(join(import.meta.dirname, '../hooks/pre-push'), 'utf8'
 const project = (pin: string) => ({
   '.githooks/pre-push': hook,
   '.githooks/prepare-commit-msg': readFileSync(join(import.meta.dirname, '../hooks/prepare-commit-msg'), 'utf8'),
+  '.githooks/switch-on': readFileSync(join(import.meta.dirname, '../hooks/switch-on'), 'utf8'),
   'gesso.json': '{ "kinds": ["node"], "ships": "main" }',
   'eslint.config.js': `import { lint } from '${sources}/lint.ts';\nexport default lint(import.meta.dirname);\n`,
   'package.json': JSON.stringify({ name: 'p', type: 'module', devDependencies: { gesso: pin } }),
