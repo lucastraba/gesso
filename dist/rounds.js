@@ -22,10 +22,10 @@ export const pieces = (reviews) => {
     return found.map((piece) => piece.reviews.sort((a, b) => a.at.localeCompare(b.at)));
 };
 const refusals = (pushes) => {
-    const refused = pushes.filter(({ ok }) => !ok);
+    const refused = pushes.filter(({ ok }) => ok === false); // the first few records don't say
     const by = new Map();
-    for (const { checked, ran } of refused) {
-        const names = ran?.filter(({ ok }) => !ok).map(({ name }) => name) ?? [checked ? 'unknown' : 'not through a pull request'];
+    for (const { ran } of refused) {
+        const names = ran?.filter(({ ok }) => !ok).map(({ name }) => name) ?? ['nothing was checked'];
         for (const name of names)
             by.set(name, (by.get(name) ?? 0) + 1);
     }
@@ -39,11 +39,11 @@ const row = (name, work, pushes) => {
 };
 // month: such as 2026-12. Work counts in the month of its first review.
 export const rounds = (month = new Date().toISOString().slice(0, 7)) => {
-    if (!/^\d{4}-\d{2}$/.test(month))
+    if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month))
         throw new Error('Use: gesso rounds [<month, such as 2026-12>]');
     const folder = join(stateDir(), 'reviews');
-    const work = new Map((existsSync(folder) ? readdirSync(folder) : []).map((project) => [project,
-        pieces(reviewsOf(project).reverse().filter(({ files }) => files.some(({ file }) => !SETTINGS.test(file)))).filter(([first]) => first?.at.startsWith(month))]));
+    const work = new Map((existsSync(folder) ? readdirSync(folder, { withFileTypes: true }) : []).filter((entry) => entry.isDirectory()).map(({ name }) => [name,
+        pieces(reviewsOf(name).reverse()).filter((reviews) => reviews[0]?.at.startsWith(month) && reviews.some(({ files }) => files.some(({ file }) => !SETTINGS.test(file))))]));
     const pushes = (existsSync(pushLog()) ? readFileSync(pushLog(), 'utf8').split('\n').filter(Boolean).map((line) => JSON.parse(line)) : [])
         .filter(({ at }) => at.startsWith(month));
     const names = [...new Set([...work.keys(), ...pushes.map(({ project }) => project)])]

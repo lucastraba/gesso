@@ -2,7 +2,7 @@
 // is fixed or answered in writing. There is one round: small fixes after it don't start another.
 import { spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { changesOf, loosened, type FileChange } from './change.ts';
@@ -17,15 +17,21 @@ export type Review = { project: string; sha: string; commit: string; commits?: s
 
 // More new lines than this after a review is a change of its own.
 const FIX_LINES = 150;
+const SMALL_FIX = `Fixes of up to ${FIX_LINES} lines together need no new review, unless they weaken a check.`;
 
 const folder = (project: string): string => join(stateDir(), 'reviews', project);
+const fileOf = ({ project, sha }: Review): string => join(folder(project), `${sha}.json`);
 const save = (review: Review): void => {
   mkdirSync(folder(review.project), { recursive: true });
-  writeFileSync(join(folder(review.project), `${review.sha}.json`), `${JSON.stringify(review, null, 2)}\n`);
+  writeFileSync(fileOf(review), `${JSON.stringify(review, null, 2)}\n`);
+};
+// A second review of the same commit doesn't write over the first and its answers.
+const setAside = (review: Review): void => {
+  if (existsSync(fileOf(review))) renameSync(fileOf(review), join(folder(review.project), `${review.sha}-until-${Date.parse(review.at)}.json`));
 };
 export const reviewsOf = (project: string): Review[] => {
   if (!existsSync(folder(project))) return [];
-  return readdirSync(folder(project)).map((name) => JSON.parse(readFileSync(join(folder(project), name), 'utf8')) as Review)
+  return readdirSync(folder(project)).filter((name) => name.endsWith('.json')).map((name) => JSON.parse(readFileSync(join(folder(project), name), 'utf8')) as Review)
     .sort((a, b) => b.at.localeCompare(a.at));
 };
 
@@ -156,6 +162,7 @@ export const review = (root: string, project: string, base: string, sha: string)
   const answer = ask(root, base, sha, brief(base, sha, weaker));
   const commits = git(root, 'log', '--format=%ae %at', `${base}..${sha}`).split('\n').filter(Boolean);
   const done: Review = { project, sha, commit: commitsIn(root, `${sha}^!`)[0] ?? sha, commits, at: new Date().toISOString(), files, loosened: weaker, ...answer };
+  setAside(done);
   save(done);
   return done;
 };
@@ -173,9 +180,9 @@ const next = ({ findings }: Review): string => {
   const open = findings.filter(({ blocks, answer: said }) => blocks && !said).length;
   const rest = findings.some(({ blocks }) => !blocks);
   return [
-    open ? `Fix or answer what BLOCKS (${open} open): pnpm gesso answer <number> "<what you did, or why not>"` : 'Nothing holds this back from main.',
+    open ? `What BLOCKS needs an answer, a fixed one too (${open} open): pnpm gesso answer <number> "<what you did, or why not>"` : 'Nothing holds this back from main.',
     ...(rest ? ['What doesn\'t block is for you to weigh: fix what is worth it now, leave the rest. It needs no answer.'] : []),
-    `Then push. Fixes of up to ${FIX_LINES} lines together need no new review.`,
+    `Then push. ${SMALL_FIX}`,
   ].join('\n');
 };
 
@@ -230,7 +237,10 @@ const reviewOf = (root: string, project: string, change: Change): Review | undef
 };
 
 // The review that still speaks for this, so that nobody asks for another one after a small fix.
-export const current = (root: string, project: string, base: string, sha: string): Review | undefined => reviewOf(root, project, changeAt(root, base, sha));
+export const current = (root: string, project: string, base: string, sha: string): Review | undefined => {
+  const change = changeAt(root, base, sha);
+  return change.files.length ? reviewOf(root, project, change) : undefined;
+};
 
 export const answer = (root: string, project: string, base: string, sha: string, number: number, text: string): Finding => {
   const done = reviewOf(root, project, changeAt(root, base, sha));
@@ -255,7 +265,7 @@ export const missing = (root: string, project: string, base: string, sha: string
     `The review of ${done.sha.slice(0, 7)} has ${open.length} blocking finding(s) without an answer:`,
     ...open.map(({ file, problem, number }) => `${number}. ${file}: ${problem}`),
     'Fix each, or say why it isn\'t a problem: pnpm gesso answer <number> "<what you did, or why not>"',
-    `Then push again. Fixes of up to ${FIX_LINES} lines together need no new review, and what doesn't block needs no answer.`,
+    `What doesn't block needs no answer. ${SMALL_FIX}`,
   ].join('\n');
 };
 

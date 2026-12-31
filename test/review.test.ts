@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, beforeEach, test } from 'node:test';
 import { loosened } from '../src/change.ts';
-import { answer, describe, missing, review, type Review } from '../src/review.ts';
+import { answer, describe, missing, review, reviewsOf, type Review } from '../src/review.ts';
 
 const world = mkdtempSync(join(tmpdir(), 'gesso-review-test-'));
 process.env.GESSO_STATE = join(world, 'state');
@@ -303,9 +303,15 @@ test('gesso review makes no second one after a small fix, unless it is told to',
   assert.match(cli('review'), /the wrong file[\s\S]*No new review was made/);
   says();
   assert.match(cli('review', '--again'), /0 findings/);
+  assert.equal(reviewsOf(name).length, 2);
+  says(finding(false));
+  assert.match(cli('review', '--again'), /1 findings/);
+  assert.equal(reviewsOf(name).length, 3, 'the one before stays, though it read the same commit');
   commit({ 'a.js': lines(200) });
   says(finding(true));
   assert.match(cli('review'), /1 blocking/);
+  commit({ 'a.js': 'go();\n' });
+  assert.match(cli('review'), /Nothing to review/, 'all of it was taken back');
 });
 
 test('a review ends with what it asks for: an answer to what blocks, and nothing for the rest', () => {
@@ -314,7 +320,7 @@ test('a review ends with what it asks for: an answer to what blocks, and nothing
     says(...findings);
     return describe(read() as Review);
   };
-  assert.match(end(finding(true), finding(false)), /BLOCKS \(1 open\)[\s\S]*needs no answer[\s\S]*need no new review/);
+  assert.match(end(finding(true), finding(false)), /a fixed one too \(1 open\)[\s\S]*needs no answer[\s\S]*need no new review/);
   assert.match(end(finding(false)), /Nothing holds this back[\s\S]*needs no answer/);
   assert.doesNotMatch(end(finding(true)), /doesn't block/);
   assert.match(end(), /can go to main as it is/);

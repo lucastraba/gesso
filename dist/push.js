@@ -128,7 +128,7 @@ export const checkPush = async (root, packages, push, address = 'origin') => {
     const now = mainNow(root, push, address);
     const base = now === null ? baseOf(root, sha) : git(root, 'merge-base', now, sha);
     if (skipsPullRequest(root, push, now ?? base)) {
-        record({ project, sha, ref, checked: false, ok: false });
+        record({ project, sha, ref, checked: false, ok: false, ran: [{ name: 'pull request', ok: false }] });
         return { ok: false, text: PULL_REQUEST };
     }
     const config = fileAt(root, sha, 'gesso.json');
@@ -137,7 +137,7 @@ export const checkPush = async (root, packages, push, address = 'origin') => {
         const left = before !== null && fileAt(root, before, 'gesso.json') !== null;
         const reviewed = left ? checkReview(root, { sha, ref }, base) : [];
         const allowed = reviewed.every((outcome) => outcome.ok);
-        record({ project, sha, ref, checked: false, ok: allowed });
+        record({ project, sha, ref, checked: false, ok: allowed, ran: reviewed.map(({ name, ok }) => ({ name, ok })) });
         const why = left ? 'removes gesso.json' : 'is from before this project had gesso.json';
         return { ok: allowed, text: [`Push check: NOTHING was checked, ${sha.slice(0, 7)} ${why}.`, ...(reviewed.length ? [summary(reviewed)] : [])].join('\n') };
     }

@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { reviewsOf, type Review } from './review.ts';
 import { pushLog, stateDir } from './state.ts';
 
-type PushRecord = { at: string; project: string; ok: boolean; checked: boolean; ran?: { name: string; ok: boolean }[] };
+type PushRecord = { at: string; project: string; ok?: boolean; ran?: { name: string; ok: boolean }[] };
 
 // What moving to a new gesso changes. Those reviews say nothing about how work goes.
 const SETTINGS = /^(package\.json|gesso\.json|pnpm-lock\.yaml|eslint-suppressions\.json)$|^\.githooks\//;
@@ -27,10 +27,10 @@ export const pieces = (reviews: Review[]): Review[][] => {
 };
 
 const refusals = (pushes: PushRecord[]): string => {
-  const refused = pushes.filter(({ ok }) => !ok);
+  const refused = pushes.filter(({ ok }) => ok === false); // the first few records don't say
   const by = new Map<string, number>();
-  for (const { checked, ran } of refused) {
-    const names = ran?.filter(({ ok }) => !ok).map(({ name }) => name) ?? [checked ? 'unknown' : 'not through a pull request'];
+  for (const { ran } of refused) {
+    const names = ran?.filter(({ ok }) => !ok).map(({ name }) => name) ?? ['nothing was checked'];
     for (const name of names) by.set(name, (by.get(name) ?? 0) + 1);
   }
   const each = [...by].sort((a, b) => b[1] - a[1]).map(([name, count]) => `${count}× ${name}`).join('; ');
@@ -45,10 +45,10 @@ const row = (name: string, work: Review[][], pushes: PushRecord[]): string[] => 
 
 // month: such as 2026-12. Work counts in the month of its first review.
 export const rounds = (month = new Date().toISOString().slice(0, 7)): string => {
-  if (!/^\d{4}-\d{2}$/.test(month)) throw new Error('Use: gesso rounds [<month, such as 2026-12>]');
+  if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) throw new Error('Use: gesso rounds [<month, such as 2026-12>]');
   const folder = join(stateDir(), 'reviews');
-  const work = new Map((existsSync(folder) ? readdirSync(folder) : []).map((project) => [project,
-    pieces(reviewsOf(project).reverse().filter(({ files }) => files.some(({ file }) => !SETTINGS.test(file)))).filter(([first]) => first?.at.startsWith(month))]));
+  const work = new Map((existsSync(folder) ? readdirSync(folder, { withFileTypes: true }) : []).filter((entry) => entry.isDirectory()).map(({ name }) => [name,
+    pieces(reviewsOf(name).reverse()).filter((reviews) => reviews[0]?.at.startsWith(month) && reviews.some(({ files }) => files.some(({ file }) => !SETTINGS.test(file))))]));
   const pushes = (existsSync(pushLog()) ? readFileSync(pushLog(), 'utf8').split('\n').filter(Boolean).map((line) => JSON.parse(line) as PushRecord) : [])
     .filter(({ at }) => at.startsWith(month));
   const names = [...new Set([...work.keys(), ...pushes.map(({ project }) => project)])]

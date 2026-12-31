@@ -49,17 +49,24 @@ test('a move to another version of the checks is no work, and work counts in the
   reviewed('shop', '2026-12-30T10:00:00Z', ['me 1'], ['package.json', '.githooks/pre-push']);
   reviewed('shop', '2026-12-31T23:00:00Z', ['me 2']);
   reviewed('shop', '2027-01-01T01:00:00Z', ['me 3', 'me 2']);
+  reviewed('bank', '2026-12-31T23:00:00Z', ['me 8'], ['package.json']);
+  reviewed('bank', '2027-01-01T01:00:00Z', ['me 9', 'me 8'], ['a.ts']);
+  writeFileSync(join(world, 'reviews', '.DS_Store'), '');
   assert.match(line(rounds('2026-12'), 'shop'), /^shop 1 2 /);
+  assert.match(line(rounds('2026-12'), 'bank'), /^bank 1 2 /, 'work that began with its settings');
   assert.equal(rounds('2027-01'), 'No reviews or pushes in 2027-01 on this machine.');
   assert.throws(() => rounds('January'), /such as 2026-12/);
+  assert.throws(() => rounds('2026-13'), /such as 2026-12/);
 });
 
 test('refused pushes are counted by what refused them', () => {
   const push = (ran: object[], ok = false) => ({ at: '2026-12-30T10:00:00Z', project: 'shop', checked: true, ok, ran });
   const lint = { name: 'lint', ok: false };
-  pushed(push([lint, { name: 'review', ok: false }]), push([lint]), push([{ name: 'lint', ok: true }], true), { at: '2026-12-30T10:00:00Z', project: 'bank', checked: false, ok: false });
+  pushed(push([lint, { name: 'review', ok: false }]), push([lint]), push([{ name: 'lint', ok: true }], true), { at: '2026-12-30T10:00:00Z', project: 'bank', checked: false, ok: false, ran: [{ name: 'pull request', ok: false }] },
+    { at: '2026-12-30T10:00:00Z', project: 'old', checked: false });
   const table = rounds('2026-12');
   assert.match(line(table, 'shop'), /2 of 3: 2× lint; 1× review$/);
-  assert.match(line(table, 'bank'), /1 of 1: 1× not through a pull request$/);
-  assert.match(line(table, 'all'), /3 of 4: 2× lint; /);
+  assert.match(line(table, 'bank'), /1 of 1: 1× pull request$/);
+  assert.match(line(table, 'all'), /3 of 5: 2× lint; /);
+  assert.match(line(table, 'old'), /0 of 1$/, 'a record that does not say is no refusal');
 });
