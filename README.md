@@ -100,4 +100,6 @@ A mistake made twice, in any project, becomes a rule here. It goes in `src/rules
 
 `pnpm build`, commit `dist/` with the source (projects run `dist/`, because Node refuses TypeScript inside `node_modules`), raise `version`, push `main`, and only when that went through tag `v<version>` and push the tag. The hook doesn't look at tags. Projects stay on their pinned version until each one's own check passes on the new one.
 
+To move a project: `pnpm remove gesso`, `pnpm add -D 'github:lucastraba/gesso#v<version>'`, `pnpm install`, `pnpm gesso fix`. Removed first, because `pnpm add` over an older gesso pairs the linter's parser with the project's own TypeScript, and with TypeScript 7 every lint then fails.
+
 MIT © Lucas Traba
