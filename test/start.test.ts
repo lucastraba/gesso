@@ -262,6 +262,7 @@ test('the hook only runs the gesso that the pushed commit asks for', () => {
   // Until 0.6.2 the version was read from what is checked out, whatever was pushed.
   const older = `refs/heads/release ${at('HEAD~1')} refs/heads/main ${zeros}`;
   assert.equal(push(older).stdout, `checked push origin somewhere: ${older}\n`);
+  assert.equal(push(older, older.replace('main', 'next')).stdout, `checked push origin somewhere: ${older}\n${older.replace('main', 'next')}\n`);
   const both = push(older, `refs/heads/main ${at('HEAD')} refs/heads/next ${zeros}`);
   assert.equal(both.status, 1);
   assert.match(both.stderr, /different versions of gesso \(1\.2\.3 1\.3\.0\)\. Push one branch at a time/);
