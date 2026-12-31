@@ -122,7 +122,7 @@ const inTheWay = (root: string): string[] => {
   const hooks = spawnSync('git', ['config', 'core.hooksPath'], { cwd: root, encoding: 'utf8' }).stdout.trim();
   // Hooks in Git's own folder stop running once core.hooksPath points elsewhere.
   const folder = git(root, 'rev-parse', '--path-format=absolute', '--git-path', 'hooks');
-  const local = hooks || !existsSync(folder) ? [] : readdirSync(folder).filter((name) => !name.endsWith('.sample'));
+  const local = hooks || !existsSync(folder) ? [] : readdirSync(folder).filter((name) => /^[a-z0-9-]+$/.test(name)); // not .sample, .bak or .DS_Store
   return [
     ...readdirSync(root).filter((file) => /^(eslint\.config\.[cm]?[jt]s|\.eslintrc.*|\.oxlintrc\.json)$/.test(file))
       .map((file) => `${file}: move it away. Afterwards put the rules worth keeping behind the shared ones: export default [...lint(import.meta.dirname), …]`),

@@ -23,6 +23,10 @@ for packages in "$root" "$main"; do
     exit
   fi
 done
+case "$wanted" in *[!0-9.a-z-]*)
+  echo "Not pushed: these commits ask for different versions of gesso ($(echo $wanted)). Push one branch at a time, each from where it is checked out." >&2
+  exit 1 ;;
+esac
 echo "Not pushed: the gesso installed here isn't the one the pushed commit asks for ($(echo $wanted))." >&2
 echo "With that commit checked out: pnpm install, then push again." >&2
 exit 1

@@ -71,7 +71,7 @@ test('a clone whose hooks are off fails the check, and fix switches them on', as
     assert.match(await said() ?? '', /doesn't run the hooks in this clone.*\nTo switch them on: pnpm gesso fix$/);
     // Somebody's own hooks would stop running, as with join.
     mkdirSync(join(root, '.git/hooks'), { recursive: true });
-    write('.git/hooks/post-commit', '#!/bin/sh\n');
+    writeFileSync(join(root, '.git/hooks/post-commit'), '#!/bin/sh\n', { mode: 0o755 });
     const stopped = fix();
     assert.equal(stopped.status, 1);
     assert.match(stopped.stderr, /hooks of its own \(post-commit in /);
@@ -180,7 +180,13 @@ test('an install switches the hooks on, but never somebody else\'s off, and fail
     execFileSync('git', ['config', '--unset', 'core.hooksPath'], { cwd: root });
   }
   mkdirSync(join(root, '.git/hooks'), { recursive: true });
+  // Leftovers that Git doesn't run keep nothing off.
+  for (const name of ['.DS_Store', 'pre-push.bak', 'pre-push.sample']) writeFileSync(join(root, '.git/hooks', name), '#!/bin/sh\n', { mode: 0o755 });
   write('.git/hooks/pre-commit', '#!/bin/sh\n');
+  assert.deepEqual(install(), { status: 0, stderr: '' });
+  assert.equal(config(), '.githooks');
+  execFileSync('git', ['config', '--unset', 'core.hooksPath'], { cwd: root });
+  chmodSync(join(root, '.git/hooks/pre-commit'), 0o755);
   assert.equal(install().status, 0);
   assert.match(install().stderr, /hooks of its own \(pre-commit in/);
   assert.equal(config(), '');
@@ -248,7 +254,7 @@ test('the hook only runs the gesso that the pushed commit asks for', () => {
   // Until 0.6.2 the version was read from what is checked out, whatever was pushed.
   const older = `refs/heads/release ${at('HEAD~1')} refs/heads/main ${zeros}`;
   assert.equal(push(older).stdout, 'checked\n');
-  assert.equal(push(older, `refs/heads/main ${at('HEAD')} refs/heads/next ${zeros}`).status, 1);
+  assert.match(push(older, `refs/heads/main ${at('HEAD')} refs/heads/next ${zeros}`).stderr, /different versions of gesso \(1\.2\.3 1\.3\.0\)\. Push one branch at a time/);
   execFileSync('git', ['checkout', '-q', '-b', 'other', 'HEAD~1'], { cwd: root });
   assert.equal(push(`refs/heads/main ${at('main')} refs/heads/main ${zeros}`).status, 1, 'the gesso here is right for what is checked out only');
   for (const nothing of [`(delete) ${zeros} refs/heads/old ${at('main')}`, `refs/tags/v1 ${at('main')} refs/tags/v1 ${zeros}`]) assert.deepEqual([push(nothing).status, push(nothing).stdout], [0, '']);
