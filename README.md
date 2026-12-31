@@ -8,6 +8,15 @@ One set of checks for all of my projects, so that a mistake caught in one is cau
 
 A project joins with a pinned version of this repo, a `gesso.json` that says what it is, a two-line `eslint.config.js` and two git hooks. Projects differ by kind (`node`, `vue`, `python`) and by what they run. There are no levels: a small project gets the same rules as a big one.
 
+## How a change goes live
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/how-it-works-dark.png">
+  <img src="assets/how-it-works.png" alt="You say what you want. An agent writes it in its own copy of the project, runs gesso check, and has a fresh agent review it. The push asks whether it may go to main: if not, the agent hears what to do about it. If so, it reaches main on GitHub, directly or through a pull request, and goes live. Then another machine checks everything once more, and you get an alert if that fails. A mistake made twice becomes a new rule for all projects.">
+</picture>
+
+An agent can forget the check or the review and still say it is done. The push can't be forgotten: it stops, and says what is missing.
+
 ## Commands
 
 | | |
