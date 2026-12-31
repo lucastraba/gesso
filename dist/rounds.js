@@ -1,7 +1,7 @@
 // How often work was reviewed before it went out, and what stopped pushes, from the records this machine keeps anyway.
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { reviewsOf } from "./review.js";
+import { everyReviewOf } from "./review.js";
 import { pushLog, stateDir } from "./state.js";
 // What moving to a new gesso changes. Those reviews say nothing about how work goes.
 const SETTINGS = /^(package\.json|gesso\.json|pnpm-lock\.yaml|eslint-suppressions\.json)$|^\.githooks\//;
@@ -25,7 +25,7 @@ const refusals = (pushes) => {
     const refused = pushes.filter(({ ok }) => ok === false); // the first few records don't say
     const by = new Map();
     for (const { ran } of refused) {
-        const names = ran?.filter(({ ok }) => !ok).map(({ name }) => name) ?? ['nothing was checked'];
+        const names = ran?.filter(({ ok }) => !ok).map(({ name }) => name) ?? ['pull request']; // what a refusal without a list was, until 0.7.0;
         for (const name of names)
             by.set(name, (by.get(name) ?? 0) + 1);
     }
@@ -43,7 +43,7 @@ export const rounds = (month = new Date().toISOString().slice(0, 7)) => {
         throw new Error('Use: gesso rounds [<month, such as 2026-12>]');
     const folder = join(stateDir(), 'reviews');
     const work = new Map((existsSync(folder) ? readdirSync(folder, { withFileTypes: true }) : []).filter((entry) => entry.isDirectory()).map(({ name }) => [name,
-        pieces(reviewsOf(name).reverse()).filter((reviews) => reviews[0]?.at.startsWith(month) && reviews.some(({ files }) => files.some(({ file }) => !SETTINGS.test(file))))]));
+        pieces(everyReviewOf(name).reverse()).filter((reviews) => reviews[0]?.at.startsWith(month) && reviews.some(({ files }) => files.some(({ file }) => !SETTINGS.test(file))))]));
     const pushes = (existsSync(pushLog()) ? readFileSync(pushLog(), 'utf8').split('\n').filter(Boolean).map((line) => JSON.parse(line)) : [])
         .filter(({ at }) => at.startsWith(month));
     const names = [...new Set([...work.keys(), ...pushes.map(({ project }) => project)])]

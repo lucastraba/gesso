@@ -63,10 +63,12 @@ test('refused pushes are counted by what refused them', () => {
   const push = (ran: object[], ok = false) => ({ at: '2026-12-30T10:00:00Z', project: 'shop', checked: true, ok, ran });
   const lint = { name: 'lint', ok: false };
   pushed(push([lint, { name: 'review', ok: false }]), push([lint]), push([{ name: 'lint', ok: true }], true), { at: '2026-12-30T10:00:00Z', project: 'bank', checked: false, ok: false, ran: [{ name: 'pull request', ok: false }] },
-    { at: '2026-12-30T10:00:00Z', project: 'old', checked: false });
+    { at: '2026-12-30T10:00:00Z', project: 'old', checked: false },
+    { at: '2026-12-30T10:00:00Z', project: 'game', checked: false, ok: false });
   const table = rounds('2026-12');
   assert.match(line(table, 'shop'), /2 of 3: 2× lint; 1× review$/);
   assert.match(line(table, 'bank'), /1 of 1: 1× pull request$/);
-  assert.match(line(table, 'all'), /3 of 5: 2× lint; /);
+  assert.match(line(table, 'all'), /4 of 6: 2× (lint|pull request); /);
+  assert.match(line(table, 'game'), /1 of 1: 1× pull request$/);
   assert.match(line(table, 'old'), /0 of 1$/, 'a record that does not say is no refusal');
 });

@@ -1,6 +1,6 @@
 {
   "name": "gesso",
-  "version": "0.7.0",
+  "version": "0.7.1",
   "private": true,
   "description": "One set of checks for all of my projects.",
   "license": "MIT",

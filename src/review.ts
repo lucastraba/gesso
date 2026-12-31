@@ -29,9 +29,13 @@ const save = (review: Review): void => {
 const setAside = (review: Review): void => {
   if (existsSync(fileOf(review))) renameSync(fileOf(review), join(folder(review.project), `${review.sha}-until-${Date.parse(review.at)}.json`));
 };
-export const reviewsOf = (project: string): Review[] => {
+// Every review there was, for counting them.
+export const everyReviewOf = (project: string): Review[] => read(project, /\.json$/);
+// The one that counts for each commit. What was set aside decides nothing any more, whatever its time says.
+export const reviewsOf = (project: string): Review[] => read(project, /^[^-]+\.json$/);
+const read = (project: string, names: RegExp): Review[] => {
   if (!existsSync(folder(project))) return [];
-  return readdirSync(folder(project)).filter((name) => name.endsWith('.json')).map((name) => JSON.parse(readFileSync(join(folder(project), name), 'utf8')) as Review)
+  return readdirSync(folder(project)).filter((name) => names.test(name)).map((name) => JSON.parse(readFileSync(join(folder(project), name), 'utf8')) as Review)
     .sort((a, b) => b.at.localeCompare(a.at));
 };
 
