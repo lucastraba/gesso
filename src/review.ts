@@ -52,11 +52,17 @@ const SCHEMA = {
   },
 };
 
+// Chosen on 31 Dec 2026 by numbers: five real changes, two reviews each per wording, and two other readers who judged every
+// finding without knowing where it came from. "No findings is a fine answer" made a reviewer stop after three findings, and
+// it saw 42% of what both readers called important. Asking for everything found 73% and blocked on twice as much that
+// wasn't. This wording found 85% and blocks about as often as the first (3.2 a review, it was 2.8).
 export const brief = (base: string, sha: string, weaker: string[]): string => [
   `Code review of one change in this repository: git diff ${base} ${sha}. You did not write it. Read-only: no edits, no git writes, no comments anywhere.`,
   'First run: git show --no-patch review-proof. Put the word in its message in "proof": it shows that you could read this repository. If the command fails, leave "proof" empty.',
   'Read CLAUDE.md or AGENTS.md if there is one, the changed code, and what calls it. Correctness first, then data loss, security, and tests that are missing or can\'t fail.',
-  'This is the only round. Set "blocks" to true only for a defect that could plausibly reach the person using this, with a concrete case that triggers it. These are one person\'s own tools: style, wording and cases that need several coincidences never block, and neither does a way around a check that somebody would have to take on purpose. Report those only when they are worth a line, with "blocks" false. No findings is a fine answer.',
+  'This is the only round, so list every defect you can confirm, not only the first ones. Read every changed file to its end before you answer. When you find one, look for the same kind of mistake in the rest of the change and list each place.'
+  + ' A complete list is not a reason to block more: most findings don\'t. Set "blocks" to true only when an ordinary day\'s use leads to the defect and it costs the person something, and name that case in "why". These are one person\'s own tools.'
+  + ' What never blocks: style, wording, a gap in the tests or the documents by itself, a case that needs a coincidence (two devices at the same moment, another program failing first, a name changed in between), and a way around a check that somebody would have to take on purpose. Report those when they are worth a line, with "blocks" false.',
   weaker.length
     ? `This change makes the checks weaker in these ways. Judge each one: is it needed, and does its written reason hold? One that only makes a failing check pass blocks.\n${weaker.map((line) => `- ${line}`).join('\n')}`
     : '',
